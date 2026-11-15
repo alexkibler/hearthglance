@@ -253,7 +253,8 @@ class PinMetadata(HTMLParser):
 
 
 def import_from_url(value):
-    final_url, page = download(recipe_url(value))
+    requested_url = recipe_url(value)
+    final_url, page = download(requested_url)
     if not is_pinterest(final_url):
         return extract(page, final_url)
 
@@ -281,6 +282,12 @@ def import_from_url(value):
             if source_error:
                 raise source_error from None
             raise RecipeImportError('This Pinterest pin does not link to a readable recipe.') from None
+    pin_url = urlsplit(requested_url if urlsplit(requested_url).hostname == 'pin.it' else final_url)
+    pin_id = re.match(r'^/pin/(\d+)(?:/|$)', pin_url.path)
+    if pin_id:
+        pin_url = pin_url._replace(path=f'/pin/{pin_id[1]}/')
+    pin_note = 'Pinterest: ' + pin_url._replace(query='').geturl()
+    recipe['notes'] = '\n\n'.join(filter(None, (recipe.get('notes'), pin_note)))
     if not recipe['image_urls']:
         recipe['image_urls'] = image_urls(pin.values.get('og:image'), None, final_url)
     return recipe

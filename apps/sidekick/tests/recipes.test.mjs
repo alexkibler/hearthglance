@@ -72,13 +72,23 @@ test('filling a recipe from the backend keeps notes and edits made during the fe
  assert.equal(save.disabled,true);
  fields.get('title').value='My soup';
  finish({recipe:{title:'Publisher title',link:'https://example.org/soup/',ingredients:'Leeks',instructions:'Simmer',
-   totalTime:'30 min',categories:['Soups']}});
+   totalTime:'30 min',categories:['Soups'],notes:'Pinterest: https://pin.it/example'}});
  await pending;
  assert.equal(fields.get('title').value,'My soup');
- assert.equal(fields.get('notes').value,'Use a small pot.');
+ assert.equal(fields.get('notes').value,'Use a small pot.\n\nPinterest: https://pin.it/example');
  assert.equal(fields.get('cookTime').value,'');
  assert.equal(fields.get('ingredients').value,'Leeks');
  assert.equal(fields.get('categories').value,'Soups');
  assert.equal(fields.get('imported_source').value,'https://example.org/soup/');
  assert.equal(save.disabled,false);
+});
+
+test('a saved recipe links to both Pinterest and the original publisher',()=>{
+ const methods=recipeMethods({button:()=>''});
+ let markup='';
+ methods._showRecipe.call({_pages:[],_openModal:(_,html)=>{markup=html;}},
+  {_recipe:{title:'Soup',link:'https://example.org/soup',notes:'Pinterest: https://pin.it/example\n<img>'}});
+ assert.match(markup,/href="https:\/\/pin\.it\/example"/);
+ assert.match(markup,/href="https:\/\/example\.org\/soup"/);
+ assert.match(markup,/&lt;img&gt;/);
 });

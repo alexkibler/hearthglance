@@ -11,6 +11,13 @@ export function filterRecipes(items,query='',category='',favorites=false){
 }
 export const recipePhoto=url=>typeof url==='string'&&/^(?:\.\/|\/)api\/hearthglance_recipes\/image\/[a-f0-9]{64}\/(?:photo|thumb)\?/.test(url)?url:'';
 const fieldNames=['title','text','ingredients','instructions','yield','prepTime','cookTime','totalTime','notes','nutrition','link'];
+function recipeNotes(value) {
+ return value.split('\n').map(line=>{
+  const pin=/^Pinterest: (https?:\/\/(?:pin\.it|(?:[a-z0-9-]+\.)*pinterest\.(?:com|[a-z]{2}|(?:co|com)\.[a-z]{2}))\/\S+)$/i.exec(line);
+  return pin?`Pinterest: <a href="${esc(pin[1])}" target="_blank" rel="noopener noreferrer">${esc(pin[1])}</a>`:esc(line);
+ }).join('\n');
+}
+
 
 export function recipeMethods({icon,button}){return {
  _nativeRecipes(){return this._config.recipes?.startsWith('sensor.');},
@@ -78,6 +85,10 @@ export function recipeMethods({icon,button}){return {
     const value=field.name==='categories'?recipe.categories.join(', '):(recipe[field.name]||'');
     field.value=field.maxLength>0?value.slice(0,field.maxLength):value;
    });
+   const notes=form.querySelector('[name=notes]');
+   if(recipe.notes&&!notes.value.split('\n').includes(recipe.notes)){
+    notes.value=[notes.value.replace(/\s+$/,''),recipe.notes].filter(Boolean).join('\n\n');
+   }
    form.querySelector('[name=imported_source]').value=recipe.link;
    status.textContent='Recipe filled in. Review the details, then save.';
   }catch(error){
@@ -88,7 +99,7 @@ export function recipeMethods({icon,button}){return {
   if(!recipe)return;this._selectedRecipe=recipe;const r=recipeData(recipe),safeURL=/^https?:\/\//i.test(r.link||'')?r.link:'';
   const sections=[['Ingredients','ingredients'],['Instructions','instructions'],['Notes','notes'],['Nutrition','nutrition']];
   const times=[['Servings',r.yield],['Prep',r.prepTime],['Cook',r.cookTime],['Total',r.totalTime]].filter(([,v])=>v);
-  this._openModal(r.title,`<div class="recipe-tags">${r.favorite?'<span class="recipe-tag">★ Favorite</span>':''}${r.wantToCook?'<span class="recipe-tag">Want to cook</span>':''}${(r.categories||[]).map(c=>`<span class="recipe-tag">${esc(c)}</span>`).join('')}</div>${(r.images||[]).map(im=>{const src=recipePhoto(im.photo);return src?`<img class="recipe-photo" src="${esc(src)}" loading="lazy" alt="${esc(r.title)}">`:'';}).join('')}${r.text?`<p class="recipe-copy">${esc(r.text)}</p>`:''}${times.length?`<dl class="recipe-times">${times.map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`:''}${sections.filter(([,k])=>r[k]).map(([title,key])=>`<section class="recipe-section"><h3>${title}</h3><div class="recipe-copy">${esc(r[key])}</div></section>`).join('')}${safeURL?`<p><a href="${esc(safeURL)}" target="_blank" rel="noopener noreferrer">Original recipe ↗</a></p>`:''}<div class="modal-foot">${button('Delete','delete-recipe','btn danger')}${button('Edit','edit-recipe','btn')}${this._pages.includes('meals')?button('Plan this dinner','plan-recipe','btn primary'):''}</div>`,true);
+  this._openModal(r.title,`<div class="recipe-tags">${r.favorite?'<span class="recipe-tag">★ Favorite</span>':''}${r.wantToCook?'<span class="recipe-tag">Want to cook</span>':''}${(r.categories||[]).map(c=>`<span class="recipe-tag">${esc(c)}</span>`).join('')}</div>${(r.images||[]).map(im=>{const src=recipePhoto(im.photo);return src?`<img class="recipe-photo" src="${esc(src)}" loading="lazy" alt="${esc(r.title)}">`:'';}).join('')}${r.text?`<p class="recipe-copy">${esc(r.text)}</p>`:''}${times.length?`<dl class="recipe-times">${times.map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`:''}${sections.filter(([,k])=>r[k]).map(([title,key])=>`<section class="recipe-section"><h3>${title}</h3><div class="recipe-copy">${key==='notes'?recipeNotes(r.notes):esc(r[key])}</div></section>`).join('')}${safeURL?`<p><a href="${esc(safeURL)}" target="_blank" rel="noopener noreferrer">Original recipe ↗</a></p>`:''}<div class="modal-foot">${button('Delete','delete-recipe','btn danger')}${button('Edit','edit-recipe','btn')}${this._pages.includes('meals')?button('Plan this dinner','plan-recipe','btn primary'):''}</div>`,true);
  },
  async _saveRecipe(get,data){
   if(!get('title'))throw new Error('Give the recipe a name.');

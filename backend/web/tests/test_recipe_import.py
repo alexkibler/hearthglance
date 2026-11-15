@@ -21,6 +21,7 @@ class ParserTests(TestCase):
         self.assertEqual(result['instructions'], 'Simmer the vegetables.')
         self.assertEqual(result['totalTime'], '30 min')
         self.assertEqual(result['link'], URL)
+        self.assertNotIn('notes', result)
 
     def test_preview_extracts_distinct_images_and_resolves_relative_urls(self):
         schema = dict(RECIPE, image=['./soup.jpg?size=400', {'url':'./soup.jpg?size=800'},
@@ -42,6 +43,16 @@ class ParserTests(TestCase):
         self.assertEqual(result['title'], RECIPE['name'])
         self.assertEqual(result['link'], URL)
         self.assertEqual(result['image_urls'], [image])
+        self.assertEqual(result['notes'], f'Pinterest: {short}')
+
+    def test_pinterest_notes_omit_share_tracking_and_keep_the_publisher_link(self):
+        pin = 'https://www.pinterest.com/pin/123/sent/?invite_code=example&sender=1'
+        pin_html = f'<meta property="pinterestapp:source" content="{URL}">'
+        article = f'<script type="application/ld+json">{json.dumps(RECIPE)}</script>'
+        with patch('recipe_import.download', side_effect=[(pin,pin_html),(URL,article)]):
+            result = recipe_import.import_from_url(pin)
+        self.assertEqual(result['link'], URL)
+        self.assertEqual(result['notes'], 'Pinterest: https://www.pinterest.com/pin/123/')
 
     def test_microdata_on_an_unregistered_publisher(self):
         html = '''<article itemscope itemtype="https://schema.org/Recipe">
