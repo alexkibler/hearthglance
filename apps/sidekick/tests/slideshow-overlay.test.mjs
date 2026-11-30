@@ -6,8 +6,8 @@ import {SlideshowOverlay} from '../slideshow-overlay.js';
 const tick=async()=>{for(let i=0;i<10;i++)await Promise.resolve();};
 const photo=id=>({id,display:`./api/photos/${id}/display`});
 
-function rig({search='',photos=['a','b'],settings={idle:5},kiosk=true,device}={}){
- const {document}=parseHTML('<html><body><section id="slideshow" hidden><img class="slide"><img class="slide"><p class="slideshow-empty" hidden></p></section></body></html>');
+function rig({search='',photos=['a','b'],settings={idle:5},kiosk=true,device,glance}={}){
+ const {document}=parseHTML('<html><body><section id="slideshow" hidden><img class="slide"><img class="slide"><p class="slideshow-empty" hidden></p><div class="slideshow-glance"><time class="glance-clock"></time><p class="glance-date"></p><p class="glance-weather" hidden><span class="glance-weather-glyph"></span><span class="glance-weather-temp"></span><span class="glance-weather-condition"></span></p><p class="glance-event" hidden><span class="glance-event-when"></span><strong class="glance-event-title"></strong><span class="glance-event-where"></span></p></div></section></body></html>');
  const timers=new Map();let n=0;
  const api={set:(f,ms)=>{timers.set(++n,{f,ms});return n;},clear:id=>timers.delete(id)};
  const streams=[];
@@ -24,7 +24,7 @@ function rig({search='',photos=['a','b'],settings={idle:5},kiosk=true,device}={}
   set(ids,version){this.photos=ids.map(photo);this.version=version;for(const f of this.listeners)f(this);}};
  const overlay=new SlideshowOverlay({root:document.querySelector('#slideshow'),search,base:'https://app.test/hearthglance/',
   EventSourceImpl:FakeEventSource,timers:api,layers,doc:document});
- overlay.attach({library,settings,kiosk:()=>kiosk,device});
+ overlay.attach({library,settings,kiosk:()=>kiosk,device,glance});
  const fireIdle=async()=>{const entry=[...timers].find(([,t])=>t.ms===(settings.idle||0)*60000);assert.ok(entry,'idle timer armed');timers.delete(entry[0]);await entry[1].f();await tick();};
  return {overlay,document,library,streams,timers,shown,fireIdle,root:document.querySelector('#slideshow')};
 }
@@ -106,4 +106,27 @@ test('the device setting picks the idle time, changes apply at once, and an ?idl
  r=rig({settings:{idle:5},device:15,search:'?idle=1'});r.overlay.ready();
  assert.deepEqual(armed(r),[60000]);assert.equal(r.overlay.idleSetting.source,'address');
  r.overlay.setDeviceIdle(30);assert.deepEqual(armed(r),[60000]);
+});
+
+test('Slideshow shows the clock, weather and next event while playing and keeps refreshing them',async()=>{
+ const start=new Date(Date.now()+3600e3),end=new Date(Date.now()+7200e3);
+ let calls=0;
+ const r=rig({glance:()=>{calls++;return {weather:{temperature:64,unit:'F',condition:'Cloudy',glyph:'☁'},events:[{title:'Dentist',start,end,allDay:false}]};}});
+ r.overlay.start();await tick();
+ const q=s=>r.root.querySelector(s);
+ assert.equal(q('.glance-weather-temp').textContent,'64°F');
+ assert.equal(q('.glance-event-title').textContent,'Dentist');
+ assert.ok(q('.glance-clock').textContent.length>0);
+ const refresh=[...r.timers].find(([,t])=>t.ms===15000);assert.ok(refresh,'refresh timer armed');
+ r.timers.delete(refresh[0]);refresh[1].f();
+ assert.equal(calls,2);
+ r.overlay.stop();
+ assert.ok(![...r.timers].some(([,t])=>t.ms===15000),'refresh stops with the slideshow');
+});
+
+test('A failing glance source never stops the photos',async()=>{
+ const r=rig({glance:()=>{throw new Error('boom');}});
+ r.overlay.start();await tick();
+ assert.equal(r.root.hidden,false);
+ assert.equal(r.shown[0],'./api/photos/a/display');
 });

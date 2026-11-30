@@ -2,6 +2,7 @@
 // tap returns to exactly that view. Live album changes arrive over api/photos/events only while it plays.
 import {Slideshow} from './ui/slideshow.js';
 import {IdleTimer,resolveIdle,onIdle} from './ui/idle.js';
+import {glanceModel,renderGlance} from './ui/glance.js';
 
 const clamp=(value,low,high,fallback)=>Number.isFinite(value)?Math.min(high,Math.max(low,value)):fallback;
 
@@ -25,7 +26,7 @@ export class SlideshowOverlay {
  constructor({root,search='',base,EventSourceImpl=globalThis.EventSource,timers,layers,doc=globalThis.document}){
   const params=new URLSearchParams(search);
   Object.assign(this,{root,base,EventSourceImpl,doc,params,search,timers,layers});
-  this.library=null;this.kiosk=()=>false;this.events=null;this.retry=5000;this.retryTimer=null;
+  this.library=null;this.glance=null;this.glanceTimer=null;this.kiosk=()=>false;this.events=null;this.retry=5000;this.retryTimer=null;
   this.idle=new IdleTimer({minutes:0,onIdle:()=>this.idleFired(),...(timers?{timers}:{})});
   this.slideshow=this.player(12);
   root.addEventListener('click',()=>this.stop());
@@ -39,9 +40,10 @@ export class SlideshowOverlay {
    interval:seconds*1000,...(this.timers?{timers:this.timers}:{}),
    empty:value=>{const el=this.root.querySelector('.slideshow-empty');if(el)el.hidden=!value;}});
  }
- attach({library,settings={},kiosk=()=>true,device}){
+ // `glance` (optional) returns {weather,events} for the clock/weather/next-event strip shown while playing.
+ attach({library,settings={},kiosk=()=>true,device,glance=null}){
   this.detach();
-  this.library=library;this.kiosk=kiosk;this.settings=settings;
+  this.library=library;this.kiosk=kiosk;this.settings=settings;this.glance=glance;
   this.slideshow=this.player(settings.interval);
   this.idleSetting=resolveIdle({search:this.search,device,server:settings.idle??5});
   this.idle=new IdleTimer({minutes:this.idleSetting.minutes,onIdle:()=>this.idleFired(),...(this.timers?{timers:this.timers}:{})});
@@ -64,13 +66,27 @@ export class SlideshowOverlay {
   this.root.hidden=false;this.root.classList.remove('settled');setTimeout(()=>this.root.classList.add('settled'),100);
   this.doc.documentElement.classList.add('slideshow-open');
   this.slideshow.start(this.library.photos);
-  this.library.load();this.listen();
+  this.library.load();this.listen();this.tickGlance();
  }
  stop(){
   if(!this.playing)return;
-  this.slideshow.stop();this.root.hidden=true;
+  this.slideshow.stop();this.root.hidden=true;this.stopGlance();
   this.doc.documentElement.classList.remove('slideshow-open');
   this.close();this.idle.poke();
+ }
+ // Clock, weather and next event. Redrawn every 15 s while playing, so the minute never lags noticeably.
+ tickGlance(){
+  const el=this.root.querySelector('.slideshow-glance');
+  this.stopGlance();
+  if(!el)return;
+  let data={};try{data=this.glance?.()||{};}catch{}   // a dashboard hiccup must never stop the photos
+  renderGlance(el,glanceModel({now:new Date(),weather:data.weather,events:data.events}));
+  const timers=this.timers||{set:(f,ms)=>setTimeout(f,ms),clear:id=>clearTimeout(id)};
+  this.glanceTimer=timers.set(()=>{if(this.playing)this.tickGlance();},15000);
+ }
+ stopGlance(){
+  const timers=this.timers||{clear:id=>clearTimeout(id)};
+  timers.clear(this.glanceTimer);this.glanceTimer=null;
  }
  // Idle start is for wall-sized screens only, and never over an empty album or an upload in progress.
  // If there's nothing to show yet, the dashboard stays up and the check repeats after another quiet period.

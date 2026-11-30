@@ -54,7 +54,7 @@ function mount(config,snapshot,online=true) {
     card._pages=[...card._pages.filter(p=>p!=='settings'),'photos','settings'];
     card._photoLibrary=new PhotoLibrary({csrf:session.csrf,unauthorized:()=>{if(active())forgetOffline().then(showLogin);}});
     // Idle start only on wall-sized layouts; phones open the slideshow from Photos.
-    slideshow.attach({library:card._photoLibrary,settings:session.slideshow||{},kiosk:()=>!card._mobile,device:card._prefs.slideshowIdle});
+    slideshow.attach({library:card._photoLibrary,settings:session.slideshow||{},kiosk:()=>!card._mobile,device:card._prefs.slideshowIdle,glance:()=>card?._glance()});
   }else slideshow.detach();
   const page=new URLSearchParams(location.search).get('page');
   if(card._pages.includes(page))card._page=page;

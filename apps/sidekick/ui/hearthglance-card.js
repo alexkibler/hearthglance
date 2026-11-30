@@ -186,6 +186,16 @@ class HearthglanceCard extends HTMLElement {
   if(!future.length&&(this._config.solar?.forecast_tomorrow||this._config.solar?.forecasts?.length>1))future=[{datetime:addDays(today,1).toISOString()}];
   return `<div class="weather-now">${available?`<span class="weather-icon">${weatherGlyph(weather.state)}</span>`:''}<div><div class="weather-temp">${available?`${Math.round(weather.attributes.temperature)}°<small>${esc((weather.attributes.temperature_unit||'F').replace('°',''))}</small>`:'Today'}</div><div class="weather-label">${available?'Today · '+esc(condition[0].toUpperCase()+condition.slice(1)):this._config.weather?'Weather unavailable':''}</div>${solar}</div></div><div class="forecast">${future.map(f=>`<div class="forecast-day">${format(localDate(f.datetime),{weekday:'short'})}${f.condition?`<span class="weather-icon">${weatherGlyph(f.condition)}</span><b>${Math.round(f.temperature)}° <span style="color:var(--muted)">${f.templow==null?'':Math.round(f.templow)+'°'}</span></b>`:''}${this._solarDayHTML(localDate(f.datetime))}</div>`).join('')}</div>`;
  }
+ // Data for the slideshow's clock/weather/next-event strip. Events are the ones already loaded for the dashboard
+ // (today plus the current calendar range); meal plans aren't appointments, so they're left out.
+ _glance(){
+  const state=this._config.weather?this._hass?.states?.[this._config.weather]:null,ok=state&&!['unknown','unavailable'].includes(state.state);
+  const text=ok?state.state.replaceAll('-',' ').replace('partlycloudy','Partly cloudy'):'';
+  const events=uniqueEvents([...Object.values(this._events),...Object.values(this._todayEvents||{})].flat()
+   .filter(e=>e.calendar.kind!=='meals'&&!this._hidden.has(e.calendar.person)&&!this._hidden.has(e.calendar.entity)));
+  return {weather:ok?{temperature:Number(state.attributes.temperature),unit:String(state.attributes.temperature_unit||'F').replace('°',''),
+   condition:text[0].toUpperCase()+text.slice(1),glyph:weatherGlyph(state.state)}:null,events};
+ }
  _renderWeather(){
   for(const el of this.shadowRoot.querySelectorAll('.weather, .phone-weather-strip'))el.innerHTML=this._weatherHTML();
  }
