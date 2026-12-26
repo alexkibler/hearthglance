@@ -214,24 +214,25 @@ export const photoStyles=`
 .phone .photos{padding:12px 0 24px}
 .phone .photo-head,.phone .photo-uploads,.phone .photos>.section-note,.phone .photos>.error-banner{margin:0 16px}
 .photo-head{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-.photo-pick{position:relative;overflow:hidden;cursor:pointer}
+.photo-pick{position:relative;overflow:hidden;cursor:pointer;touch-action:manipulation}
 .photo-input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;font-size:0}
 .photo-pick:focus-within{outline:2px solid currentColor;outline-offset:2px}
 .photo-uploads{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.photo-upload{display:grid;grid-template-columns:1fr auto auto;gap:6px 10px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--surface-2,rgba(127,127,127,.12))}
-.photo-upload-copy{display:grid;min-width:0}.photo-upload-copy strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.photo-upload{display:grid;grid-template-columns:1fr auto auto;gap:6px 10px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--surface-2,rgba(127,127,127,.12));contain:content}
+.photo-upload-copy{display:grid;min-width:0}.photo-upload-copy>strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .photo-upload-status{font-size:.86em;opacity:.8}.photo-upload.failed .photo-upload-status,.photo-upload.rejected .photo-upload-status{color:var(--danger,#c0473b);opacity:1}
-.photo-upload progress{grid-column:1/-1;width:100%;height:6px}
+.photo-upload>progress{grid-column:1/-1;width:100%;height:6px}
 .photo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px}
 .phone .photo-grid{grid-template-columns:repeat(3,1fr);gap:3px}
-.photo-tile{padding:0;border:0;background:rgba(127,127,127,.15);aspect-ratio:1;border-radius:8px;overflow:hidden;cursor:pointer}
+.photo-tile{padding:0;border:0;background:rgba(127,127,127,.15);aspect-ratio:1;border-radius:8px;overflow:hidden;cursor:pointer;touch-action:manipulation;contain:content}
 .phone .photo-tile{border-radius:2px}
-.photo-tile img{width:100%;height:100%;object-fit:cover;display:block}
-.photo-viewer{position:fixed;inset:0;z-index:50;background:#000;display:grid;grid-template-rows:1fr auto;
+.photo-tile>img{width:100%;height:100%;object-fit:cover;display:block}
+.photo-pick:active,.photo-tile:active{opacity:.7}
+.photo-viewer{position:fixed;inset:0;z-index:50;background:#000;display:grid;grid-template-rows:1fr auto;contain:content;
  padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
-.photo-viewer img{width:100%;height:100%;min-height:0;object-fit:contain}
+.photo-viewer>img{width:100%;height:100%;min-height:0;object-fit:contain}
 .photo-viewer-bar{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;color:#fff;
  padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
-.photo-viewer-bar span{flex:1 1 100%;text-align:center}.photo-viewer-bar .photo-count{flex:0 0 auto}
-.photo-viewer .btn{min-height:44px;min-width:44px}
+.photo-viewer-bar>span{flex:1 1 100%;text-align:center}.photo-viewer-bar>.photo-count{flex:0 0 auto}
+.photo-viewer-bar>.btn{min-height:44px;min-width:44px}
 `;
