@@ -36,6 +36,7 @@ class HearthglanceCard extends HTMLElement {
   this._prefs={};this._hidden=new Set();
   this._phoneMedia=window.matchMedia('(max-width:600px)');this._mobile=this._phoneMedia.matches;
   this._onPhoneResize=()=>{if(!this._native)this._setMobile(this._phoneMedia.matches);};
+  this._onVisibleViewport=()=>this._fitModalViewport();
   if(typeof ResizeObserver!=='undefined')this._resizeObserver=new ResizeObserver(entries=>{const width=entries[0]?.contentRect.width;if(this._native&&width>0)this._setMobile(width<=600);});
   this.shadowRoot.addEventListener('touchstart',e=>this._phoneTouchStart(e),{passive:true});
   this.shadowRoot.addEventListener('touchend',e=>this._phoneTouchEnd(e),{passive:true});
@@ -74,8 +75,8 @@ class HearthglanceCard extends HTMLElement {
  }
  getCardSize(){return 12;}
  getGridOptions(){return {columns:'full',rows:'auto'};}
- connectedCallback(){this._active=true;this._phoneMedia.addEventListener('change',this._onPhoneResize);this._resizeObserver?.observe(this);if(this._config){this._renderShell();this._start();}}
- disconnectedCallback(){this._active=false;this._phoneMedia.removeEventListener('change',this._onPhoneResize);this._resizeObserver?.disconnect();this._stop();}
+ connectedCallback(){this._active=true;this._phoneMedia.addEventListener('change',this._onPhoneResize);this._resizeObserver?.observe(this);window.visualViewport?.addEventListener('resize',this._onVisibleViewport);window.visualViewport?.addEventListener('scroll',this._onVisibleViewport);if(this._config){this._renderShell();this._start();}}
+ disconnectedCallback(){this._active=false;this._phoneMedia.removeEventListener('change',this._onPhoneResize);this._resizeObserver?.disconnect();window.visualViewport?.removeEventListener('resize',this._onVisibleViewport);window.visualViewport?.removeEventListener('scroll',this._onVisibleViewport);this._stop();}
  _setMobile(mobile){if(this._mobile===mobile)return;if(this.shadowRoot.querySelector('#modal-root'))this._closeModal();this._mobile=mobile;if(mobile&&this._view==='day')this._view='week';this._renderShell();this._loadCalendars();}
  _stop(){
   this._groceryDragEnd?.(false);
@@ -371,15 +372,30 @@ class HearthglanceCard extends HTMLElement {
   if(input.dataset.pref){this._prefs[input.dataset.pref]=input.checked;this._savePrefs();this.shadowRoot.querySelector('.app').classList.toggle('theme-dark',Boolean(this._prefs.dark));this.shadowRoot.querySelector('#modal-root').classList.toggle('theme-dark',Boolean(this._prefs.dark));this._renderMain();}
   if(input.dataset.calendar){this._hidden.has(input.dataset.calendar)?this._hidden.delete(input.dataset.calendar):this._hidden.add(input.dataset.calendar);this._savePrefs();this._renderMain();}
  }
+ // iOS keyboards resize the visual viewport, not the CSS layout viewport.
+ _fitModalViewport(){
+  const root=this.shadowRoot.querySelector('#modal-root'),viewport=window.visualViewport;
+  if(!root?.style)return;
+  const fit=this._mobile&&root.querySelector('.modal')&&viewport&&Math.abs(viewport.scale-1)<0.01&&viewport.height>0;
+  root.toggleAttribute('data-visible-viewport',Boolean(fit));
+  if(fit){
+   root.style.setProperty('--hg-visible-top',Math.max(0,viewport.offsetTop)+'px');
+   root.style.setProperty('--hg-visible-height',viewport.height+'px');
+  }else{
+   root.style.removeProperty('--hg-visible-top');
+   root.style.removeProperty('--hg-visible-height');
+  }
+ }
  _openModal(title,content,wide=false){
   if(this._focusTrap)this.shadowRoot.removeEventListener('keydown',this._focusTrap);
   this.shadowRoot.querySelector('#modal-root').innerHTML=`<div class="modal-backdrop"><section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-head"><h2>${esc(title)}</h2>${button(icon('close'),'close-modal','icon-btn small','aria-label="Close dialog"')}</div>${content}</section></div>`;
+  this._fitModalViewport();
   this._previousFocus=this.shadowRoot.activeElement;
   (this.shadowRoot.querySelector('.modal input:not([type=checkbox])')||this.shadowRoot.querySelector('.modal button'))?.focus({preventScroll:true});
   this._focusTrap=e=>{if(e.key!=='Tab')return;const nodes=[...this.shadowRoot.querySelectorAll('.modal button:not(:disabled),.modal a[href],.modal input:not(:disabled),.modal select:not(:disabled),.modal textarea:not(:disabled)')];const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&this.shadowRoot.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&this.shadowRoot.activeElement===last){e.preventDefault();first.focus();}};
   this.shadowRoot.addEventListener('keydown',this._focusTrap);
  }
- _closeModal(){if(this._mealDraft){this._resumeMeal();return;}this.shadowRoot.querySelector('#modal-root').innerHTML='';this.shadowRoot.removeEventListener('keydown',this._focusTrap);this._previousFocus?.focus?.({preventScroll:true});}
+ _closeModal(){if(this._mealDraft){this._resumeMeal();return;}this.shadowRoot.querySelector('#modal-root').innerHTML='';this._fitModalViewport();this.shadowRoot.removeEventListener('keydown',this._focusTrap);this._previousFocus?.focus?.({preventScroll:true});}
  _field(label,name,value='',type='text',extra=''){return `<label class="field ${extra}">${esc(label)}<input type="${type}" name="${name}" value="${esc(value)}" ${name==='title'?'required maxlength="200"':(type==='date'||type==='time')?'required':''}></label>`;}
  _options(options,value){return options.map(([v,label])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(label)}</option>`).join('');}
  _formFooter(label='Save',removeAction=''){return `<div class="form-error" role="alert" hidden></div><div class="modal-foot">${removeAction?button('Delete',removeAction,'btn danger'):''}${button('Cancel','close-modal','btn')}<button class="btn primary" type="submit">${label}</button></div>`;}
