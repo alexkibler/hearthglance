@@ -20,14 +20,32 @@ export function normalizeEvent(event,calendar) {
   const raw=event.start?.dateTime || event.start?.date || event.start;
   return {...event,calendar,allDay:/^\d{4}-\d{2}-\d{2}$/.test(raw),start:localDate(event.start),end:localDate(event.end),title:event.summary||'Untitled event'};
 }
+const collator=typeof Intl!=='undefined'&&Intl.Collator?new Intl.Collator():null;
+const compareEvents=(a,b)=>Number(b.allDay)-Number(a.allDay)||a.start-b.start||(collator?collator.compare(a.title,b.title):a.title.localeCompare(b.title));
 export function eventsOn(events,date) {
   const start=midnight(date),end=addDays(start,1);
-  return events.filter(e=>e.start<end&&e.end>start).sort((a,b)=>Number(b.allDay)-Number(a.allDay)||a.start-b.start||a.title.localeCompare(b.title));
+  return events.filter(e=>e.start<end&&e.end>start).sort(compareEvents);
+}
+export function eventsByDay(events,days) {
+  const n=days.length,buckets=Array.from({length:n},()=>[]);
+  if(!n||!events.length)return buckets;
+  const starts=new Array(n),ends=new Array(n);
+  for(let i=0;i<n;i++){const s=midnight(days[i]);starts[i]=s.getTime();ends[i]=addDays(s,1).getTime();}
+  const rangeStart=starts[0],rangeEnd=ends[n-1];
+  const sorted=events.filter(e=>e.start.getTime()<rangeEnd&&e.end.getTime()>rangeStart).sort(compareEvents);
+  for(const e of sorted){
+    const eStart=e.start.getTime(),eEnd=e.end.getTime();
+    let i=eStart<=rangeStart?0:Math.min(n-1,Math.floor((eStart-rangeStart)/86400000));
+    while(i>0&&ends[i-1]>eStart)i--;
+    while(i<n&&ends[i]<=eStart)i++;
+    for(;i<n&&starts[i]<eEnd;i++)buckets[i].push(e);
+  }
+  return buckets;
 }
 export function uniqueEvents(events) {
   const seen=new Set();
   return events.filter(e=>{
-    const key=[e.title.trim().toLowerCase(),e.start.toISOString(),e.end.toISOString()].join('|');
+    const key=`${e.title.trim().toLowerCase()}|${e.start.getTime()}|${e.end.getTime()}`;
     if(seen.has(key))return false;seen.add(key);return true;
   });
 }
@@ -52,13 +70,14 @@ export function dueToday(item,today=new Date()) {
 // One segment per event per week; lanes keep multi-day bars joined in month view.
 export function monthWeekLayout(events, start, maxLanes=3) {
   const days=Array.from({length:7},(_,i)=>addDays(start,i));
+  const dayEnds=days.map(day=>addDays(day,1)),weekEnd=dayEnds[6];
   const occupied=[],segments=[],overflow=Array(7).fill(0);
-  const candidates=events.filter(e=>e.start<addDays(start,7)&&e.end>start)
+  const candidates=events.filter(e=>e.start<weekEnd&&e.end>start)
     .sort((a,b)=>Number(b.allDay)-Number(a.allDay)||a.start-b.start||b.end-a.end);
   for(const event of candidates){
-    const indices=days.map((day,i)=>event.start<addDays(day,1)&&event.end>day?i:-1).filter(i=>i>=0);
+    const indices=[];for(let i=0;i<7;i++)if(event.start<dayEnds[i]&&event.end>days[i])indices.push(i);
     if(!indices.length)continue;
-    const first=indices[0],last=indices.at(-1);
+    const first=indices[0],last=indices[indices.length-1];
     let lane=occupied.findIndex(row=>indices.every(i=>!row[i]));
     if(lane<0){lane=occupied.length;occupied.push(Array(7).fill(false));}
     indices.forEach(i=>{occupied[lane][i]=true;});
