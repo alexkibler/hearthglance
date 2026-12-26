@@ -78,3 +78,15 @@ test('HA view paths and calendar deep links reject malformed input while legacy 
   assert.equal(calendarLocation('?hg_date=2026-11-01&hg_view=day').date.getDate(), 1);
   assert.equal(normalizeConfig(full()).storage_key, 'calendar.family:calendar.meals');
 });
+
+
+test('desktop and phone dinner planning have one dinner area with no retired meal types',()=>{
+ const card=new (elements.get('hearthglance-meals-card'))();card.setConfig(full());
+ const desktop=card._mealsPage();
+ assert.equal((desktop.match(/class="dinner-day"/g)||[]).length,7);
+ assert.match(desktop,/Weekly dinner planner/);
+ const phone=card._phoneMeals();
+ assert.equal((phone.match(/<h2>Dinner<\/h2>/g)||[]).length,1);
+ for(const html of [desktop,phone])assert.doesNotMatch(html,/Breakfast|Lunch|Snack|data-slot|name="slot"/);
+ assert.equal(nativeCards.find(([name])=>name==='meals')[1],'Dinners');
+});

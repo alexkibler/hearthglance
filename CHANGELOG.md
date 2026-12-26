@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.2-local.3
+
+- Bring the dinners-only planner and compact native cards into the repository.
+  They had been kept outside it, and the grocery release replaced them.
+- Redraw a page once per tap, reuse date formatters, skip unchanged content, and
+  tick chores immediately, as the standalone app already does.
+
+## 0.6.2-local.2
+
+- Order groceries by store department, arrange the list, and keep dialogs
+  visible above the phone keyboard.
+
+## 0.6.1-local.1
+
+- Remove repeated titles and introductions from native HA cards.
+- Place Refresh and Add beside recipe search, calendar/chores filters, meal
+  dates, and the selected list heading.
+- Wrap phone controls into the content toolbar and retain list navigation and
+  card options without an overlapping floating Add button.
+
 ## 0.6.0
 
 - Suggest recipes while typing a meal name, with mouse and keyboard selection.

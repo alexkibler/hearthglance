@@ -13,7 +13,7 @@ export const config={
   {entity:'calendar.family',name:'Family',person:'family'},
   {entity:'calendar.sam',name:'Sam',person:'sam'},
   {entity:'calendar.riley',name:'Riley',person:'riley'},
-  {entity:'calendar.meals',name:'Meal plan',person:'family',kind:'meals'},
+  {entity:'calendar.meals',name:'Dinners',person:'family',kind:'meals'},
  ],
  lists:[{name:'Groceries',entity:'todo.groceries'},{name:'Things to do',entity:'todo.things_to_do'}],recipes:'sensor.hearthglance_recipes',
 };
@@ -28,7 +28,7 @@ export function createDemoHass(){
   ],
   'calendar.sam':[event('s1','Morning walk',stamp(0,8),stamp(0,9)),event('s2','Garden club',stamp(2,16),stamp(2,17))],
   'calendar.riley':[event('r1','Art class',stamp(0,15),stamp(0,16)),event('r2','Soccer practice',stamp(1,16),stamp(1,17))],
-  'calendar.meals':[event('m1','Roasted vegetable pasta',key(day(0)),key(day(1)),{description:JSON.stringify({hearthglance:{slot:'Dinner',notes:'Serve with a green salad.',recipe:'recipe-1'}})}),event('m2','Taco night',key(day(1)),key(day(2)),{description:'{"hearthglance":{"slot":"Dinner"}}'})],
+  'calendar.meals':[event('m1','Roasted vegetable pasta',key(day(0)),key(day(1)),{description:JSON.stringify({hearthglance:{notes:'Serve with a green salad.',recipe:'recipe-1'}})}),event('m2','Taco night',key(day(1)),key(day(2)),{description:'{"hearthglance":{"slot":"Dinner"}}'})],
  };
  const task=(uid,summary,extra={})=>({uid,summary,status:'needs_action',...extra});
  const chores=(uid,summary,repeat='daily')=>task(uid,summary,{due:key(day(0)),description:JSON.stringify({hearthglance:{repeat}})});

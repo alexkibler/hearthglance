@@ -1,7 +1,7 @@
 export const nativeCards = [
   ['home', 'Home', 'home'], ['calendar', 'Calendar', 'calendar'],
   ['chores', 'Chores', 'tasks'], ['lists', 'Lists', 'list'],
-  ['meals', 'Meals', 'meals'], ['recipes', 'Recipes', 'recipes'],
+  ['meals', 'Dinners', 'meals'], ['recipes', 'Recipes', 'recipes'],
   ['header', 'Weather & solar header', 'header'],
 ];
 
@@ -46,8 +46,20 @@ export const nativeStyles = `
 :host([data-native]){container-type:inline-size;container-name:hearthglance;min-width:0}
 .app.native{position:relative;inset:auto;z-index:auto;display:block;overflow:visible;background:transparent;min-width:0}
 .native .body{height:auto;min-width:0}.native .main{height:auto;overflow:visible;padding:12px 4px 24px;min-width:0}
-.native .page-head{padding:8px 4px}.native .page-head .eyebrow{display:none}.native .page-head h1{font-size:28px}
-.native .page-head .subtitle{font-size:14px}.native .filters-row{flex-wrap:wrap}.native .calendar{min-height:520px}
+.native .filters-row{flex-wrap:wrap;align-items:center;gap:12px}.native .calendar{min-height:520px}
+.native .page-actions{margin-left:auto;flex-shrink:0;gap:10px}.native .page-actions .btn{white-space:nowrap;min-height:48px}
+.native .page-actions .icon-btn{width:48px;height:48px}.native .recipe-tools input[type=search],.native .recipe-tools select{min-height:48px}
+.native .recipe-tools{gap:12px}.native .cal-toolbar{flex-wrap:wrap;gap:12px}.native .cal-title{margin-right:auto}
+.native .cal-toolbar .page-actions{margin-left:0}.native .list-items .panel-head{flex-wrap:wrap;margin-bottom:12px}
+.native .list-items .panel-head .count{margin-left:auto}.native .list-items .page-actions{margin-left:0}
+.native .native-list-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 16px}
+.native .native-list-tools strong{font-size:17px;overflow-wrap:anywhere;flex:1;min-width:0}
+.native.phone .phone-home-preview{margin-top:12px}.native.phone .phone-preview-head{flex-wrap:wrap;gap:12px}
+.native.phone .phone-calendar-tools{flex-wrap:wrap;overflow:visible;background:transparent;gap:8px}
+.native.phone .phone-task-toolbar{flex-wrap:wrap;gap:12px}.native.phone .phone-period{flex-wrap:wrap;padding-top:8px;padding-bottom:8px}
+.native.phone .phone-period .page-actions{flex-basis:100%;justify-content:flex-end}
+.native.phone .recipe-tools .page-actions{flex-basis:100%;justify-content:flex-end}
+.native.phone .phone-scroll{overflow:visible;flex:initial;padding-bottom:20px}.native.phone .phone-home-preview .page-actions{flex-wrap:wrap}
 .native .home-grid{min-height:560px}.native .calendar-area{min-height:520px}.native .day-events{overflow:visible}
 .native .month-grid,.native .main[data-page=calendar] .month-grid{grid-template-rows:repeat(6,minmax(90px,auto))}
 .native .recipe-library{overflow:visible}.native .aside{overflow:visible}.native .recipes-panel{max-height:800px}
@@ -55,10 +67,6 @@ export const nativeStyles = `
 .native .weather{min-width:0;overflow:auto;flex:1;gap:clamp(16px,3cqw,44px)}.native .forecast{display:flex;flex:1;justify-content:space-between;gap:clamp(16px,2cqw,32px)}.native .forecast-day{display:block!important}
 .native .connection{flex:0 0 auto}.native .connection-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}.native .clock-date{white-space:normal}
 .native.phone{background:transparent}.native.phone .body{height:auto}.native.phone .main{height:auto;overflow:visible;padding:0;background:transparent}
-.native.phone .phone-header{position:static;grid-template-columns:minmax(0,1fr) 44px;padding:12px 16px;background:transparent}
-.native.phone .phone-header h1{text-align:left;font-size:24px}.native.phone .phone-scroll{overflow:visible;flex:initial;padding-bottom:84px}
-.native.phone .phone-header.has-list-back{grid-template-columns:44px minmax(0,1fr) 44px}
-.native.phone .phone-fab{position:sticky;bottom:16px;right:auto;align-self:flex-end;flex-shrink:0;margin:-68px 16px 16px;z-index:2}
 .native.phone .phone-timeline-scroll{max-height:65dvh;min-height:320px}.native.phone .phone-month{min-height:520px}
 .native.phone .phone-home-preview{padding-top:4px}.native.phone .phone-list-grid{padding-top:8px}
 .native.phone .topbar{display:flex;flex-direction:column;align-items:stretch;padding:16px;gap:16px}

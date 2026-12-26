@@ -2,7 +2,7 @@
 
 A family dashboard for Home Assistant, built for a wall touchscreen and comfortable on a phone.
 
-Calendars, chores, shared lists, meals, recipes, and weather are available as reusable cards for separate Home Assistant dashboards. Home Assistant calendar and to-do integrations hold scheduling and list data; the optional Hearthglance Recipes integration owns structured recipes and photos. No separate server, account, or subscription is needed.
+Calendars, chores, shared lists, dinners, recipes, and weather are available as reusable cards for separate Home Assistant dashboards. Home Assistant calendar and to-do integrations hold scheduling and list data; the optional Hearthglance Recipes integration owns structured recipes and photos. No separate server, account, or subscription is needed.
 
 ![Wall dashboard with fictional demo data](docs/images/solar-wall.jpg)
 
@@ -13,16 +13,16 @@ Calendars, chores, shared lists, meals, recipes, and weather are available as re
 - Wall calendar with day, week, month, and schedule views, profile colors, and an agenda.
 - Phone home screen, calendar agenda, joined multi-day month bars, and a 1–3 day timeline with overlapping appointments.
 - Native event creation, editing, and deletion when supported by the calendar integration.
-- Per-person chores, shared lists, meal planning, and a recipe book backed by native to-do lists and calendars.
+- Per-person chores, shared lists, dinner planning, and a recipe book backed by native to-do lists and calendars.
 - Solar generation within the weather forecast: today’s actual / forecast energy and predicted energy for every available future day, on wall and phone home screens.
 - Optional recurring chore automation, daily weather forecast, dark appearance, and per-display filters.
 - A single bundled JavaScript file with no runtime libraries, external fonts, analytics, or direct third-party requests. Calendar integrations may themselves use cloud services.
 
 ### Home Assistant sidebar navigation
 
-Use the new **Home**, **Calendar**, **Chores**, **Lists**, **Meals**, **Recipes**, and
+Use the new **Home**, **Calendar**, **Chores**, **Lists**, **Dinners**, **Recipes**, and
 **Header** cards in separate, single-view Home Assistant dashboards. Put Home,
-Calendar, Chores, Lists, Meals, and Recipes in HA's sidebar. The cards preserve
+Calendar, Chores, Lists, Dinners, and Recipes in HA's sidebar. The cards preserve
 Hearthglance's appearance and editing workflows while HA provides navigation,
 page URLs, and browser history, without Hearthglance-owned page tabs. Layouts adapt to each card's available width.
 
@@ -94,7 +94,7 @@ Create entities through **Settings → Devices & services → Add integration**.
 | --- | --- | --- |
 | Chores | `people[].todo` | A separate Local To-do list per participating profile |
 | Shared lists | `lists: [{name, entity}]` | One or more Local To-do lists; the first appears on the wall home screen |
-| Meals | A calendar with `kind: meals` | A separate Local Calendar; meal slot and recipe link are stored in event descriptions |
+| Dinners | A calendar with `kind: meals` | A separate Local Calendar; dinner notes and recipe link are stored in event descriptions; no meal-type field |
 | Recipes | `recipes: sensor.hearthglance_recipes` | Optional native recipe library with Mela import, photos and complete metadata; [setup](docs/recipes.md) |
 | Legacy recipes | `recipes: todo.recipes` | Existing Local To-do recipe lists remain supported |
 | Weather | `weather: weather.home` | A weather entity with a daily forecast |

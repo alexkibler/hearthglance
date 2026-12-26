@@ -56,5 +56,5 @@ does not implicitly link a recipe, and changing a linked name clears its link.
 When nothing matches, **Create Recipe for …** opens the full recipe editor with
 that name. Cancel returns to the unchanged meal draft. Save creates the recipe
 and returns to the draft with its ID linked; the meal is added only when you
-press **Add to meal plan**. The meal's calendar, dates, slot, repeat setting and
+press **Add dinner**. The meal's calendar, dates, repeat setting and
 notes survive both paths. Simply typing a meal name never creates a recipe.

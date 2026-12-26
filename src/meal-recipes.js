@@ -15,10 +15,10 @@ export function mealRecipeMethods({button}) {return {
   list.hidden=!matches.length;input.setAttribute('aria-expanded',String(matches.length>0));
   const unavailable=this._errors.has('recipes')||this._errors.has(this._config.recipes);
   status.innerHTML=linked?`Linked to recipe. ${button('Use as free text','unlink-meal-recipe','text-link')}`
-   :unavailable?'Recipe library unavailable. You can still save this meal name.'
-   :this._config.recipes&&!this._recipeReady?'Loading recipes. You can still save this meal name.'
-   :query&&this._config.recipes&&!matches.length?`No matching recipes. ${button('Create Recipe for “'+esc(query)+'”','create-meal-recipe','text-link')}<span class="meal-free-text">Or add this meal as free text.</span>`
-   :'Choose a recipe to link it, or use any meal name as free text.';
+   :unavailable?'Recipe library unavailable. You can still save this dinner name.'
+   :this._config.recipes&&!this._recipeReady?'Loading recipes. You can still save this dinner name.'
+   :query&&this._config.recipes&&!matches.length?`No matching recipes. ${button('Create Recipe for “'+esc(query)+'”','create-meal-recipe','text-link')}<span class="meal-free-text">Or add this dinner as free text.</span>`
+   :'Choose a recipe to link it, or use any dinner name as free text.';
  },
  _mealTitleInput(event){
   if(event.target.id!=='meal-title')return;

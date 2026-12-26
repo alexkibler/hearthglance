@@ -41,19 +41,19 @@ the list itself. A department that is renamed or removed in the configuration
 shows its items as unassigned until they are edited. Without the companion
 integration the list has no departments, and Arrange still works.
 
-## Meals
+## Dinners
 
-Use a separate Local Calendar configured with `kind: meals`. An event's summary is the meal name; its description stores:
+Use a separate Local Calendar configured with `kind: meals`. An event's summary is the dinner name; its description stores:
 
 ```json
-{"hearthglance":{"slot":"Dinner","notes":"Serve with salad","recipe":"native-todo-uid-or-null"}}
+{"hearthglance":{"notes":"Serve with salad","recipe":"native-todo-uid-or-null"}}
 ```
 
-Slots are `Breakfast`, `Lunch`, `Dinner`, and `Snack`. The optional recipe UID links to an item in the configured recipe list. Meal metadata is not a recipe synchronization protocol.
+Every event in this calendar is a dinner. There is no meal-type or slot field. Saving an older dinner discards its retired `slot` field while preserving notes, recipe links, and other metadata. The optional recipe UID links to an item in the configured recipe list. The existing `kind: meals`, card names, and routes remain supported configuration identifiers.
 
 ## Recipes
 
-For `recipes: sensor.hearthglance_recipes`, the [native integration](recipes.md) owns versioned structured records in HA storage and separate private image assets. Its record schema retains Mela field names: `title`, `text`, `ingredients`, `instructions`, `yield`, `prepTime`, `cookTime`, `totalTime`, `notes`, `nutrition`, `link`, `categories`, `favorite`, `wantToCook`, and the original Apple-epoch `date`. Added fields include stable local `id`, `mela_id`, `created_at`, `updated_at`, `revision`, `images` and preserved original `mela` metadata (excluding base64 images). Meal events link to the stable local ID. The count sensor exposes no recipe bodies or images.
+For `recipes: sensor.hearthglance_recipes`, the [native integration](recipes.md) owns versioned structured records in HA storage and separate private image assets. Its record schema retains Mela field names: `title`, `text`, `ingredients`, `instructions`, `yield`, `prepTime`, `cookTime`, `totalTime`, `notes`, `nutrition`, `link`, `categories`, `favorite`, `wantToCook`, and the original Apple-epoch `date`. Added fields include stable local `id`, `mela_id`, `created_at`, `updated_at`, `revision`, `images` and preserved original `mela` metadata (excluding base64 images). Dinner events link to the stable local ID. The count sensor exposes no recipe bodies or images.
 
 For legacy `recipes: todo.recipes`, recipe titles are Local To-do item summaries. The description stores:
 

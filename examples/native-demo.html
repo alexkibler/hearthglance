@@ -17,7 +17,7 @@ body.dark .host-header{background:#222d28;border-color:#364239}body.dark nav a[a
 <script type="module">
 import '../dist/hearthglance-card.js?v=0.6.0';
 import {config,createDemoHass} from './mock-hass.js?v=0.6.0';
-const pages=[['home','Home'],['calendar','Calendar'],['chores','Chores'],['lists','Lists'],['meals','Meals'],['recipes','Recipes']];
+const pages=[['home','Home'],['calendar','Calendar'],['chores','Chores'],['lists','Lists'],['meals','Dinners'],['recipes','Recipes']];
 document.querySelector('.host-header').open=window.matchMedia('(min-width:701px)').matches;
 const query=new URLSearchParams(location.search),page=query.get('page')||'home';
 const dark=query.get('theme')==='dark';document.body.classList.toggle('dark',dark);
@@ -31,7 +31,7 @@ hass.themes={darkMode:dark};
 function render(){
  const current=new URLSearchParams(location.search).get('page')||'home';
  root.replaceChildren();
- for(const name of ['header',current]){
+ for(const name of current==='home'?['header',current]:[current]){
   const card=document.createElement(`hearthglance-${name}-card`);
   card.setConfig({...config,type:`custom:hearthglance-${name}-card`,routes,storage_key:'native-fictional-demo'});
   card.hass=hass;root.append(card);

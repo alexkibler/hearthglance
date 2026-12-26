@@ -88,3 +88,8 @@ For a fictional standalone visual check, serve the repository and open
 wide browser; `?page=recipes` selects a specific card. The fictional demo’s host
 navigation is a test harness; the real installation uses only HA’s sidebar. Demo changes stay
 in memory.
+
+Native cards use the Home Assistant dashboard title. Their Refresh and Add
+actions share the search, filters, dates, or selected-list toolbar; phone
+controls wrap into rows. Place the weather/clock header only on the Family
+(home) dashboard.

@@ -20,16 +20,16 @@ test('meal suggestions do not link a recipe until explicitly selected; changing 
 test('an unmatched title remains free text, with escaped opt-in recipe creation and no writes',()=>{
  const {ctx,status}=picker('<script>alert(1)</script>');ctx._renderMealRecipes();
  assert.match(status.innerHTML,/&lt;script&gt;/);assert.doesNotMatch(status.innerHTML,/<script>/);
- assert.match(status.innerHTML,/Or add this meal as free text/);assert.equal(ctx._mealRecipeId,undefined);
+ assert.match(status.innerHTML,/Or add this dinner as free text/);assert.equal(ctx._mealRecipeId,undefined);
  ctx._recipeReady=false;ctx._renderMealRecipes();assert.match(status.innerHTML,/Loading recipes/);assert.doesNotMatch(status.innerHTML,/data-action/);
  ctx._errors.set('recipes','Offline');ctx._renderMealRecipes();assert.match(status.innerHTML,/unavailable/);assert.doesNotMatch(status.innerHTML,/data-action/);
 });
 test('cancelling recipe creation restores the meal draft and saving explicitly links the created ID',()=>{
- const fields={title:{value:''},slot:{value:''},notes:{value:''},all_day:{type:'checkbox',checked:false}};
+ const fields={title:{value:''},notes:{value:''},all_day:{type:'checkbox',checked:false}};
  const form={elements:{namedItem:n=>fields[n]}};
- const ctx={...methods,_mealDraft:{event:null,options:{meal:true},recipeId:null,values:{title:'Takeout',slot:'Lunch',notes:'At home',all_day:'on'}},
+ const ctx={...methods,_mealDraft:{event:null,options:{meal:true},recipeId:null,values:{title:'Takeout',notes:'At home',all_day:'on'}},
   _eventForm(){},_change(){},_renderMealRecipes(){},shadowRoot:{querySelector:()=>form}};
- ctx._resumeMeal();assert.equal(fields.title.value,'Takeout');assert.equal(fields.slot.value,'Lunch');assert.equal(fields.notes.value,'At home');assert.equal(fields.all_day.checked,true);assert.equal(ctx._mealRecipeId,null);
- ctx._mealDraft={event:null,options:{meal:true},recipeId:null,values:{title:'New meal',slot:'Lunch'}};
+ ctx._resumeMeal();assert.equal(fields.title.value,'Takeout');assert.equal(fields.notes.value,'At home');assert.equal(fields.all_day.checked,true);assert.equal(ctx._mealRecipeId,null);
+ ctx._mealDraft={event:null,options:{meal:true},recipeId:null,values:{title:'New meal'}};
  ctx._resumeMeal({uid:'new-id',summary:'Completed recipe'});assert.equal(ctx._mealRecipeId,'new-id');assert.equal(fields.title.value,'Completed recipe');assert.equal(fields.all_day.checked,false);
 });

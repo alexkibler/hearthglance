@@ -1,7 +1,7 @@
 # Add this as its own HA dashboard and show it in the sidebar.
-title: Meals
+title: Dinners
 views:
-- title: Meals
+- title: Dinners
   path: main
   type: sections
   max_columns: 4
@@ -10,16 +10,6 @@ views:
   - type: grid
     column_span: 4
     cards:
-    - type: custom:hearthglance-header-card
-      weather: weather.home
-      solar:
-        today: sensor.solar_energy_today
-        forecasts:
-        - sensor.solar_forecast_today
-        - sensor.solar_forecast_tomorrow
-      grid_options:
-        columns: full
-        rows: auto
     - type: custom:hearthglance-meals-card
       household: Our family
       storage_key: family-native
