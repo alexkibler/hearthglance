@@ -13,6 +13,8 @@ export function inside(snapshot, command) {
 export function message(snapshot, command) {
   if(command.type==='todo/item/subscribe')return {items:snapshot.todos[command.entity_id]||[]};
   if(command.type==='hearthglance_recipes/subscribe')return {recipes:snapshot.recipes,total:snapshot.recipes.length};
+  // Null without the companion integration, so no department controls appear.
+  if(command.type==='hearthglance_recipes/grocery/subscribe')return {items:snapshot.grocery?.items||null,...(snapshot.grocery?.stores?{stores:snapshot.grocery.stores}:{})};
   if(command.type==='weather/subscribe_forecast')return {forecast:snapshot.forecast};
   if(command.type==='calendar/event/subscribe')return {events:(snapshot.calendars[command.entity_id]||[]).filter(e=>{
     const raw=value=>typeof value==='object'?value.dateTime||value.date:value;

@@ -68,6 +68,42 @@ class DataTests(unittest.TestCase):
             with self.assertRaises(ValueError):self.data.dates(start,end)
 
 
+class GroceryTests(unittest.TestCase):
+    RANGE=('2026-11-01T00:00:00Z','2026-12-13T00:00:00Z')
+    LABELS={'items':{'a':{'department':'Dairy'}}}
+    def setUp(self):
+        self.data=app.Data(dict(deepcopy(CONFIG),lists=[{'entity':'todo.shopping_list'}]))
+    class HA(FakeHA):
+        error=None
+        def ws(self,command):
+            if command['type']=='hearthglance_recipes/grocery/get':
+                if self.error:raise app.Unavailable('rejected',self.error)
+                return GroceryTests.LABELS
+            return super().ws(command)
+    def test_labels_join_the_snapshot(self):
+        result=self.data.snapshot(self.HA(),'one',*self.RANGE)
+        self.assertEqual(result['grocery'],self.LABELS);self.assertIn('grocery',result['hashes'])
+    def test_absent_companion_is_a_plain_list_not_an_error(self):
+        ha=self.HA();ha.error='unknown_command'
+        result=self.data.snapshot(ha,'one',*self.RANGE)
+        self.assertIsNone(result['grocery']);self.assertEqual(result['errors'],[])
+    def test_a_failed_read_keeps_the_last_labels(self):
+        ha=self.HA();self.data.snapshot(ha,'one',*self.RANGE);ha.error='home_assistant_error'
+        result=self.data.snapshot(ha,'one',*self.RANGE,force=True)
+        self.assertEqual(result['grocery'],self.LABELS);self.assertEqual(result['errors'],['Grocery departments unavailable'])
+    def test_only_move_and_label_commands_for_the_shopping_list_are_forwarded(self):
+        ha=FakeHA()
+        move={'type':'todo/item/move','entity_id':'todo.shopping_list','uid':'a','previous_uid':'b'}
+        label={'type':'hearthglance_recipes/grocery/set','entity_id':'todo.shopping_list','uid':'a','store':None,'department':'Dairy'}
+        self.data.command(ha,move);self.data.command(ha,label);self.assertEqual(ha.calls,[move,label])
+        for bad in [dict(move,entity_id='todo.home'),dict(move,extra=1),dict(label,entity_id='todo.home')]:
+            with self.assertRaises(ValueError):self.data.command(ha,bad)
+        without=app.Data(deepcopy(CONFIG))
+        with self.assertRaises(ValueError):without.command(ha,move)
+        self.assertIsNone(without.snapshot(self.HA(),'one',*self.RANGE)['grocery'])
+        self.assertEqual(len(ha.calls),2)
+
+
 class HTTPTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()

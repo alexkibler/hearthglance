@@ -45,3 +45,10 @@ test('initial six-week range uses calendar days across DST and year boundaries',
  assert.equal(new Date(range.start).getDate(),1);assert.equal(new Date(range.end).getDate(),13);
  assert.equal(message(snapshot(),{type:'calendar/event/subscribe',entity_id:'calendar.home',start:'2026-11-08T05:00:00Z',end:'2026-11-09T05:00:00Z'}).events.length,1);
 });
+test('grocery labels arrive from the snapshot, update on change, and are null without the companion',async()=>{
+ const grocery={items:{a:{department:'Dairy'}}};
+ const {b}=bridge(async()=>({grocery}));const seen=[];
+ await b.subscribe(m=>seen.push(m.items),{type:'hearthglance_recipes/grocery/subscribe'});
+ await b.refresh();await b.refresh();
+ assert.deepEqual(seen,[null,grocery.items]);
+});

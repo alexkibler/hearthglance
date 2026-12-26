@@ -16,6 +16,7 @@ from homeassistant.helpers.service import async_register_admin_service
 
 from .const import DOMAIN
 from .store import RecipeLibrary
+from .grocery import setup_grocery_labels
 
 
 def library_for(hass, connection, msg, policy=POLICY_READ):
@@ -109,6 +110,7 @@ def import_path(root, value):
 
 
 async def async_setup(hass, config):
+    await setup_grocery_labels(hass)
     for command in (ws_list, ws_subscribe, ws_save, ws_delete):
         websocket_api.async_register_command(hass, command)
     hass.http.register_view(RecipeImageView())
@@ -134,12 +136,12 @@ async def async_setup_entry(hass, entry):
     await library.async_load()
     entry.runtime_data = library
     hass.data[DOMAIN] = library
-    await hass.config_entries.async_forward_entry_setups(entry, ["sensor"])
+    await hass.config_entries.async_forward_entry_setups(entry, ["sensor", "todo"])
     return True
 
 
 async def async_unload_entry(hass, entry):
-    if await hass.config_entries.async_unload_platforms(entry, ["sensor"]):
+    if await hass.config_entries.async_unload_platforms(entry, ["sensor", "todo"]):
         hass.data.pop(DOMAIN, None)
         return True
     return False
