@@ -1,4 +1,4 @@
-import {dateKey,localDate,addDays,midnight,weekStart,rangeFor,escapeHTML as esc,eventsOn,monthWeekLayout,scheduleLayout,taskMeta,dueToday} from './model.js';
+import {dateKey,localDate,addDays,midnight,weekStart,rangeFor,escapeHTML as esc,eventsOn,eventsByDay,monthWeekLayout,scheduleLayout,taskMeta,dueToday} from './model.js';
 
 // Phone rendering reuses the same HA subscriptions, forms, and save actions as the wall card.
 export function mobileMethods({icon,button,format,time,personStyle,weatherGlyph}) {
@@ -12,32 +12,37 @@ export function mobileMethods({icon,button,format,time,personStyle,weatherGlyph}
    return rangeFor(this._page==='meals'?'week':this._view,this._date);
   },
   _scheduleDays(){return [1,2,3].includes(Number(this._prefs.scheduleDays))?Number(this._prefs.scheduleDays):2;},
-  _phoneEvent(event,compact=false){
+  _phoneEvent(event,compact=false,now=new Date()){
    const index=this._eventIndex.push(event)-1,person=this._person(event.calendar.person);
    const label=event.allDay?'All day':`${time(event.start)} – ${time(event.end)}`;
-   return button(`<span class="phone-event-copy"><strong>${esc(event.title)}</strong>${compact?'':`<small>${esc(label)}</small>`}</span>${compact?'':`<span class="avatar" aria-label="${esc(person.name)}">${esc(person.initial)}</span>`}`,'event',`phone-event ${event.end<new Date()?'past':''}`,`data-index="${index}" style="${personStyle(person)}"`);
+   return button(`<span class="phone-event-copy"><strong>${esc(event.title)}</strong>${compact?'':`<small>${esc(label)}</small>`}</span>${compact?'':`<span class="avatar" aria-label="${esc(person.name)}">${esc(person.initial)}</span>`}`,'event',`phone-event ${event.end<now?'past':''}`,`data-index="${index}" style="${personStyle(person)}"`);
   },
   _renderMobileMain(){
    const main=this.shadowRoot.querySelector('.main');if(!main)return;
    const oldScroll=main.querySelector('.phone-scroll'),oldTimeline=main.querySelector('.phone-timeline-scroll');
-   const key=`${this._page}:${this._view}:${dateKey(this._date)}:${this._taskPerson}:${this._taskMode}:${this._mobileListOpen}:${this._list}`;
+   const now=new Date(),todayKey=dateKey(now),dateStr=dateKey(this._date);
+   const key=`${this._page}:${this._view}:${dateStr}:${this._taskPerson}:${this._taskMode}:${this._mobileListOpen}:${this._list}`;
    main.dataset.view=this._page==='calendar'&&!this._mobileQuery?this._view:'';
    const same=this._phoneRenderKey===key,scroll=same?(oldScroll?.scrollTop||0):0,timelineScroll=same?oldTimeline?.scrollTop:null;
    this._phoneRenderKey=key;
    const titles={home:this._config.household||'Our family',calendar:format(this._date,{month:'long',year:'numeric'}),tasks:'Tasks',list:this._mobileListOpen?this._config.lists[this._list].name:'Lists',meals:'Dinners',recipes:'Recipes',photos:'Family Photos'};
    const listBack=this._native&&this._page==='list'&&this._mobileListOpen;
    const back=this._native?(listBack?button(icon('left'),'phone-back','phone-icon','aria-label="All lists"'):''):this._page==='home'?'<a class="phone-icon phone-home-mark ha-home" href="./" title="Hearthglance home" aria-label="Hearthglance home">'+icon('ha')+'</a>':button(icon('left'),'phone-back','phone-icon','aria-label="Back"');
-   const header=this._native?(this._page==='list'?`<div class="native-list-tools">${listBack?`${back}<strong>${esc(titles.list)}</strong>`:''}${this._pageActions()}</div>`:''):`<header class="phone-header ${listBack?'has-list-back':''}">${back}<h1>${esc(titles[this._page]||'Family')}<small class="phone-meta"><span class="clock-time">${esc(format(new Date(),{hour:'numeric',minute:'2-digit'}))}</span>${this._standalone?button(`${icon('refresh')}<span class="phone-freshness ${this._freshness?.offline?'offline':''}">${esc(this._freshness?.text||'')}</span>`,'refresh','phone-refresh','aria-label="Refresh now"'):''}</small></h1>${button(icon('settings'),'settings','phone-icon','aria-label="Card options"')}</header>`;
+   const header=this._native?(this._page==='list'?`<div class="native-list-tools">${listBack?`${back}<strong>${esc(titles.list)}</strong>`:''}${this._pageActions()}</div>`:''):`<header class="phone-header ${listBack?'has-list-back':''}">${back}<h1>${esc(titles[this._page]||'Family')}<small class="phone-meta"><span class="clock-time">${esc(time(now))}</span>${this._standalone?button(`${icon('refresh')}<span class="phone-freshness ${this._freshness?.offline?'offline':''}">${esc(this._freshness?.text||'')}</span>`,'refresh','phone-refresh','aria-label="Refresh now"'):''}</small></h1>${button(icon('settings'),'settings','phone-icon','aria-label="Card options"')}</header>`;
    const error=this._errors.size?`<div class="error-banner" role="alert"><span>${esc([...new Set(this._errors.values())].join(' '))}</span>${button('Retry','refresh','text-link')}</div>`:'';
    const content=this._page==='home'?this._phoneHome():this._page==='calendar'?this._phoneCalendar():this._page==='tasks'?this._phoneTasks():this._page==='list'?this._phoneLists():this._page==='recipes'?this._phoneRecipes():this._page==='photos'?'<div data-photos-slot></div>':this._phoneMeals();
    const toolbar=this._page==='calendar'?this._phoneCalendarTools():'';
    const canAdd=this._page!=='photos'&&(this._page!=='list'||this._mobileListOpen);
    const labels={home:'Add to your family',calendar:'Add event',tasks:'Add chore',list:'Add item',meals:'Plan dinner',recipes:'Add recipe'};
-   main.innerHTML=header+toolbar+`<div class="phone-scroll">${error}${content}</div>`+(!this._native&&canAdd?button(icon('plus'),'phone-add','phone-fab',`aria-label="${labels[this._page]}"`):'');
-   this._mountPhotos?.(main);
-   main.querySelector('.phone-scroll').scrollTop=scroll;
-   const timeline=main.querySelector('.phone-timeline-scroll');
-   if(timeline)timeline.scrollTop=timelineScroll??(dateKey(this._date)===dateKey(new Date())?Math.max(0,new Date().getHours()-1):8)*64;
+   const html=header+toolbar+`<div class="phone-scroll">${error}${content}</div>`+(!this._native&&canAdd?button(icon('plus'),'phone-add','phone-fab',`aria-label="${labels[this._page]}"`):'');
+   if(main._lastHTML!==html){
+    main.innerHTML=html;main._lastHTML=html;
+    this._mountPhotos?.(main);
+    const strip=main.querySelector('.phone-weather-strip');if(strip)strip._lastWeatherHTML=this._lastWeatherHTML;
+    main.querySelector('.phone-scroll').scrollTop=scroll;
+    const timeline=main.querySelector('.phone-timeline-scroll');
+    if(timeline)timeline.scrollTop=timelineScroll??(dateStr===todayKey?Math.max(0,now.getHours()-1):8)*64;
+   }
    if(this._pendingFocusDate&&!this._loading){
     const target=this._view==='month'?main.querySelector(`.phone-month-date[data-date="${this._pendingFocusDate}"]`):main.querySelector(`[data-agenda-date="${this._pendingFocusDate}"]`);
     target?.scrollIntoView({block:this._view==='month'?'center':'start'});this._pendingFocusDate=null;
@@ -46,9 +51,9 @@ export function mobileMethods({icon,button,format,time,personStyle,weatherGlyph}
   },
   _phoneHome(){
    const features=[['calendar','Calendar','calendar','#f9dfd7','#df795e'],['tasks','Tasks','check','#e8eed8','#88a55a'],['list','Lists','list','#f5efd0','#b49b38'],['meals','Dinners','meals','#f2e4cf','#b8884c'],['recipes','Recipes','book','#dfedf0','#76a1af'],['photos','Photos','photos','#f3dde3','#b5607a'],['settings','Settings','settings','#ece7f2','#a186bd']];
-   const events=this._upcoming();
+   const now=new Date(),events=this._upcoming();
    const navigation=this._native?'':`<section class="phone-weather-strip" aria-label="Weather and solar forecast">${this._weatherHTML()}</section><div class="phone-feature-grid">${features.filter(([page])=>this._pages.includes(page)&&(!this._standalone||page!=='settings')).map(([page,label,glyph,pale,color])=>button(`<span class="phone-feature-icon" style="--tile-bg:${pale};--tile-ink:${color}">${icon(glyph)}</span><span>${label}</span>`,page==='settings'?'settings':'phone-page','phone-feature',`data-page="${page}"`)).join('')}</div>`;
-   return `${navigation}<section class="phone-home-preview"><div class="phone-preview-head"><div><small>${format(new Date(),{weekday:'long'})}</small><h2>${format(new Date(),{month:'long',day:'numeric'})}</h2></div>${(this._native||this._standalone)?this._pageActions():''}</div><div class="phone-section-heading"><h3>Coming up</h3>${this._pageButton('View calendar','calendar')}</div>${events.length?this._upcomingGroups(events):`<div class="empty">${icon('sun')}A little room to breathe.<br>No events in the next seven days.</div>`}</section>`;
+   return `${navigation}<section class="phone-home-preview"><div class="phone-preview-head"><div><small>${format(now,{weekday:'long'})}</small><h2>${format(now,{month:'long',day:'numeric'})}</h2></div>${(this._native||this._standalone)?this._pageActions():''}</div><div class="phone-section-heading"><h3>Coming up</h3>${this._pageButton('View calendar','calendar')}</div>${events.length?this._upcomingGroups(events):`<div class="empty">${icon('sun')}A little room to breathe.<br>No events in the next seven days.</div>`}</section>`;
   },
   // Events still running or yet to come, each shown under the day it is next on: something that began
   // yesterday and runs through today belongs under Today, not under yesterday's date.
@@ -60,10 +65,10 @@ export function mobileMethods({icon,button,format,time,personStyle,weatherGlyph}
     .slice(0,limit);
   },
   _upcomingGroups(items){
-   const today=dateKey(new Date()),tomorrow=dateKey(addDays(new Date(),1));
-   const label=day=>dateKey(day)===today?'Today':dateKey(day)===tomorrow?'Tomorrow':format(day,{weekday:'short',month:'short',day:'numeric'});
-   const groups=[];for(const item of items){const last=groups.at(-1);if(last&&dateKey(last.day)===dateKey(item.day))last.events.push(item.event);else groups.push({day:item.day,events:[item.event]});}
-   return groups.map(g=>`<div class="phone-upcoming"><span>${esc(label(g.day))}</span>${g.events.map(e=>this._phoneEvent(e)).join('')}</div>`).join('');
+   const now=new Date(),today=dateKey(now),tomorrow=dateKey(addDays(now,1));
+   const label=(day,dk)=>dk===today?'Today':dk===tomorrow?'Tomorrow':format(day,{weekday:'short',month:'short',day:'numeric'});
+   const groups=[];for(const item of items){const dk=dateKey(item.day),last=groups[groups.length-1];if(last&&last.dk===dk)last.events.push(item.event);else groups.push({day:item.day,dk,events:[item.event]});}
+   return groups.map(g=>`<div class="phone-upcoming"><span>${esc(label(g.day,g.dk))}</span>${g.events.map(e=>this._phoneEvent(e,false,now)).join('')}</div>`).join('');
   },
   _phoneCalendarTools(){
    return `<div class="phone-calendar-tools" aria-label="Calendar controls">${button('Today','today','phone-tool')}<label class="phone-view-picker"><span class="sr-only">Calendar view</span><select name="phone_view" aria-label="Calendar view"><option value="week" ${this._view==='week'?'selected':''}>Week</option><option value="month" ${this._view==='month'?'selected':''}>Month</option><option value="schedule" ${this._view==='schedule'?'selected':''}>Schedule</option></select></label>${button(icon('filter'),'phone-filters','phone-tool','aria-label="Calendar filters"')}${button(icon('meals'),'phone-toggle-meals',`phone-tool ${this._prefs.showMeals!==false?'selected':''}`,`aria-label="Show dinners on calendar" aria-pressed="${this._prefs.showMeals!==false}"`)}${button(icon('search'),'phone-search','phone-tool','aria-label="Search calendar"')}${(this._native||this._standalone)?this._pageActions():''}</div>`;
@@ -74,35 +79,35 @@ export function mobileMethods({icon,button,format,time,personStyle,weatherGlyph}
    return `<div class="phone-period">${button(icon('left'),'previous','phone-icon','aria-label="Previous period"')}<span>${esc(label)}</span>${button(icon('right'),'next','phone-icon','aria-label="Next period"')}${(this._native||this._standalone)&&this._page==='meals'?this._pageActions():''}</div>`;
   },
   _phoneCalendar(){
-   const events=this._visibleEvents();
+   const events=this._visibleEvents(),now=new Date();
    if(this._mobileQuery){
     const q=this._mobileQuery.toLocaleLowerCase(),found=events.filter(e=>[e.title,e.location,e.description].some(s=>String(s||'').toLocaleLowerCase().includes(q)));
-    return `${this._phonePeriod()}<div class="phone-search-results"><div class="phone-section-heading"><h2>“${esc(this._mobileQuery)}”</h2>${button('Clear','phone-clear-search','text-link')}</div><p class="section-note">${found.length} ${found.length===1?'match':'matches'} in these displayed dates.</p>${found.map(e=>`<div class="phone-upcoming"><span>${format(e.start,{month:'short',day:'numeric'})}</span>${this._phoneEvent(e)}</div>`).join('')||'<div class="empty">No matching events.</div>'}</div>`;
+    return `${this._phonePeriod()}<div class="phone-search-results"><div class="phone-section-heading"><h2>“${esc(this._mobileQuery)}”</h2>${button('Clear','phone-clear-search','text-link')}</div><p class="section-note">${found.length} ${found.length===1?'match':'matches'} in these displayed dates.</p>${found.map(e=>`<div class="phone-upcoming"><span>${format(e.start,{month:'short',day:'numeric'})}</span>${this._phoneEvent(e,false,now)}</div>`).join('')||'<div class="empty">No matching events.</div>'}</div>`;
    }
    if(this._view==='month')return this._phoneMonth(events);
    if(this._view==='schedule')return this._phoneSchedule(events);
-   const days=rangeFor('week',this._date).days;
-   return `${this._phonePeriod()}<div class="phone-agenda" data-swipe-calendar>${days.map(date=>{
-    const dayEvents=eventsOn(events,date),today=dateKey(date)===dateKey(new Date());
-    return `<section class="phone-agenda-day" data-agenda-date="${dateKey(date)}"><div class="phone-agenda-date ${today?'today':''}"><span>${format(date,{weekday:'short'})}</span><b>${date.getDate()}</b></div><div class="phone-agenda-events">${dayEvents.length?dayEvents.map(e=>this._phoneEvent(e)).join(''):`<div class="phone-empty-day">${this._loading?'Loading…':'No events'}</div>`}</div></section>`;
+   const days=rangeFor('week',this._date).days,buckets=eventsByDay(events,days),todayKey=dateKey(now);
+   return `${this._phonePeriod()}<div class="phone-agenda" data-swipe-calendar>${days.map((date,i)=>{
+    const dayEvents=buckets[i],dk=dateKey(date),today=dk===todayKey;
+    return `<section class="phone-agenda-day" data-agenda-date="${dk}"><div class="phone-agenda-date ${today?'today':''}"><span>${format(date,{weekday:'short'})}</span><b>${date.getDate()}</b></div><div class="phone-agenda-events">${dayEvents.length?dayEvents.map(e=>this._phoneEvent(e,false,now)).join(''):`<div class="phone-empty-day">${this._loading?'Loading…':'No events'}</div>`}</div></section>`;
    }).join('')}</div>`;
   },
   _phoneMonth(events){
-   const days=rangeFor('month',this._date).days;
+   const days=rangeFor('month',this._date).days,todayKey=dateKey(new Date()),month=this._date.getMonth();
    return `${this._phonePeriod()}<div class="phone-month" data-swipe-calendar><div class="phone-month-labels">${['S','M','T','W','T','F','S'].map(d=>`<span>${d}</span>`).join('')}</div>${Array.from({length:6},(_,row)=>{
     const week=days.slice(row*7,row*7+7),layout=monthWeekLayout(events,week[0]);
-    return `<div class="phone-month-week"><div class="phone-month-dates">${week.map(date=>button(`<span>${date.getDate()}</span>`,'day',`phone-month-date ${dateKey(date)===dateKey(new Date())?'today':''} ${date.getMonth()!==this._date.getMonth()?'other':''}`,`data-date="${dateKey(date)}" aria-label="Show ${format(date,{month:'long',day:'numeric'})}"`)).join('')}</div><div class="phone-month-bars">${layout.segments.map(({event,column,span,lane})=>{const index=this._eventIndex.push(event)-1;return button(esc(event.title),'event','phone-month-bar',`data-index="${index}" style="${this._calStyle(event.calendar)};grid-column:${column}/span ${span};grid-row:${lane}" title="${esc(event.title)}"`);}).join('')}${layout.overflow.map((count,i)=>count?button(`+${count} more`,'day','phone-month-more',`data-date="${dateKey(week[i])}" style="grid-column:${i+1};grid-row:4" aria-label="${count} more events on ${format(week[i],{month:'long',day:'numeric'})}"`):'').join('')}</div></div>`;
+    return `<div class="phone-month-week"><div class="phone-month-dates">${week.map(date=>{const dk=dateKey(date);return button(`<span>${date.getDate()}</span>`,'day',`phone-month-date ${dk===todayKey?'today':''} ${date.getMonth()!==month?'other':''}`,`data-date="${dk}" aria-label="Show ${format(date,{month:'long',day:'numeric'})}"`);}).join('')}</div><div class="phone-month-bars">${layout.segments.map(({event,column,span,lane})=>{const index=this._eventIndex.push(event)-1;return button(esc(event.title),'event','phone-month-bar',`data-index="${index}" style="${this._calStyle(event.calendar)};grid-column:${column}/span ${span};grid-row:${lane}" title="${esc(event.title)}"`);}).join('')}${layout.overflow.map((count,i)=>count?button(`+${count} more`,'day','phone-month-more',`data-date="${dateKey(week[i])}" style="grid-column:${i+1};grid-row:4" aria-label="${count} more events on ${format(week[i],{month:'long',day:'numeric'})}"`):'').join('')}</div></div>`;
    }).join('')}</div>`;
   },
   _phoneSchedule(events){
-   const days=this._calendarRange().days,count=days.length;
-   return `${this._phonePeriod('schedule')}<div class="phone-schedule" data-swipe-calendar><div class="phone-schedule-dates" style="--days:${count}"><span></span>${days.map(date=>button(`<small>${format(date,{weekday:'short'})}</small><b>${date.getDate()}</b>`,'day',`phone-schedule-date ${dateKey(date)===dateKey(new Date())?'today':''}`,`data-date="${dateKey(date)}" aria-label="Show ${format(date,{month:'long',day:'numeric'})}"`)).join('')}</div><div class="phone-all-day" style="--days:${count}"><span>all-day</span>${days.map(date=>`<div>${eventsOn(events,date).filter(e=>e.allDay).map(e=>this._phoneEvent(e,true)).join('')}</div>`).join('')}</div><div class="phone-timeline-scroll"><div class="phone-timeline" style="--days:${count}"><div class="phone-hours">${Array.from({length:24},(_,h)=>`<span style="top:${h*64}px">${h===0?'12 AM':h<12?h+' AM':h===12?'12 PM':h-12+' PM'}</span>`).join('')}</div>${days.map(date=>`<div class="phone-time-day">${Array.from({length:24},(_,h)=>`<div class="phone-hour-line" style="top:${h*64}px"></div>`).join('')}${scheduleLayout(events,date).map(({event,start,end,column,columns})=>{const index=this._eventIndex.push(event)-1;return button(`<strong>${esc(event.title)}</strong><small>${esc(time(event.start))}</small>`,'event','phone-time-event',`data-index="${index}" style="${this._calStyle(event.calendar)};top:${start/60*64}px;height:${Math.max(22,(end-start)/60*64-2)}px;left:calc(${column/columns*100}% + 2px);width:calc(${100/columns}% - 4px)" aria-label="${esc(event.title+' '+time(event.start)+' to '+time(event.end))}"`);}).join('')}${dateKey(date)===dateKey(new Date())?'<div class="phone-now-line" aria-hidden="true"></div>':''}</div>`).join('')}</div></div></div>`;
+   const days=this._calendarRange().days,count=days.length,buckets=eventsByDay(events,days),now=new Date(),todayKey=dateKey(now),dayKeys=days.map(dateKey);
+   return `${this._phonePeriod('schedule')}<div class="phone-schedule" data-swipe-calendar><div class="phone-schedule-dates" style="--days:${count}"><span></span>${days.map((date,i)=>button(`<small>${format(date,{weekday:'short'})}</small><b>${date.getDate()}</b>`,'day',`phone-schedule-date ${dayKeys[i]===todayKey?'today':''}`,`data-date="${dayKeys[i]}" aria-label="Show ${format(date,{month:'long',day:'numeric'})}"`)).join('')}</div><div class="phone-all-day" style="--days:${count}"><span>all-day</span>${days.map((_,i)=>`<div>${buckets[i].filter(e=>e.allDay).map(e=>this._phoneEvent(e,true,now)).join('')}</div>`).join('')}</div><div class="phone-timeline-scroll"><div class="phone-timeline" style="--days:${count}"><div class="phone-hours">${Array.from({length:24},(_,h)=>`<span style="top:${h*64}px">${h===0?'12 AM':h<12?h+' AM':h===12?'12 PM':h-12+' PM'}</span>`).join('')}</div>${days.map((date,i)=>`<div class="phone-time-day">${Array.from({length:24},(_,h)=>`<div class="phone-hour-line" style="top:${h*64}px"></div>`).join('')}${scheduleLayout(buckets[i],date).map(({event,start,end,column,columns})=>{const index=this._eventIndex.push(event)-1;return button(`<strong>${esc(event.title)}</strong><small>${esc(time(event.start))}</small>`,'event','phone-time-event',`data-index="${index}" style="${this._calStyle(event.calendar)};top:${start/60*64}px;height:${Math.max(22,(end-start)/60*64-2)}px;left:calc(${column/columns*100}% + 2px);width:calc(${100/columns}% - 4px)" aria-label="${esc(event.title+' '+time(event.start)+' to '+time(event.end))}"`);}).join('')}${dayKeys[i]===todayKey?'<div class="phone-now-line" aria-hidden="true"></div>':''}</div>`).join('')}</div></div></div>`;
   },
   _phoneTasks(){
-   const person=this._taskPerson||'all',mode=this._taskMode||'day';
+   const person=this._taskPerson||'all',mode=this._taskMode||'day',now=new Date();
    const profiles=`<div class="phone-person-tabs">${button('All','phone-task-person',`phone-person ${person==='all'?'active':''}`,'data-person="all"')}${this._config.people.filter(p=>p.todo).map(p=>button(`<span class="avatar" style="${personStyle(p)}">${esc(p.initial)}</span>${esc(p.name)}`,'phone-task-person',`phone-person ${person===p.id?'active':''}`,`data-person="${p.id}"`)).join('')}</div>`;
-   return `<div class="phone-task-toolbar"><span>${mode==='day'?format(new Date(),{weekday:'short',month:'short',day:'numeric'}):'All saved tasks'}</span><div class="view-switch">${button('Day','phone-task-mode',mode==='day'?'active':'','data-mode="day"')}${button('All','phone-task-mode',mode==='all'?'active':'','data-mode="all"')}</div>${(this._native||this._standalone)?this._pageActions():''}</div>${profiles}<div class="phone-task-groups">${this._config.people.filter(p=>p.todo&&(person==='all'||person===p.id)).map(p=>{
-    const all=this._tasks[p.todo]||[],items=mode==='day'?all.filter(i=>dueToday(i)):all,done=items.filter(i=>i.status==='completed').length;
+   return `<div class="phone-task-toolbar"><span>${mode==='day'?format(now,{weekday:'short',month:'short',day:'numeric'}):'All saved tasks'}</span><div class="view-switch">${button('Day','phone-task-mode',mode==='day'?'active':'','data-mode="day"')}${button('All','phone-task-mode',mode==='all'?'active':'','data-mode="all"')}</div>${(this._native||this._standalone)?this._pageActions():''}</div>${profiles}<div class="phone-task-groups">${this._config.people.filter(p=>p.todo&&(person==='all'||person===p.id)).map(p=>{
+    const all=this._tasks[p.todo]||[],items=mode==='day'?all.filter(i=>dueToday(i,now)):all,done=items.filter(i=>i.status==='completed').length;
     return `<section class="phone-task-group" style="${personStyle(p)}"><div class="phone-section-heading"><h2><span class="avatar">${esc(p.initial)}</span>${esc(p.name)}</h2><span>${done}/${items.length}</span></div><div class="progress"><span style="width:${items.length?100*done/items.length:0}%"></span></div>${this._phoneTaskRows(p.todo,[...items.filter(i=>i.status!=='completed'),...items.filter(i=>i.status==='completed')])||'<div class="empty">Nothing due. All clear!</div>'}${button('+ Add a chore','add-task','text-link',`data-person="${p.id}"`)}</section>`;
    }).join('')}</div>`;
   },
@@ -118,8 +123,8 @@ export function mobileMethods({icon,button,format,time,personStyle,weatherGlyph}
    return `<section class="phone-list-detail"><p class="section-note">${pending.length} ${pending.length===1?'item':'items'} remaining</p>${this._phoneTaskRows(list.entity,pending)||'<div class="empty">The list is clear.</div>'}${button('+ Add an item','add-list-item','text-link')}${done.length?`<details class="phone-completed"><summary>Completed (${done.length})</summary>${this._phoneTaskRows(list.entity,done)}</details>`:''}</section>`;
   },
   _phoneMeals(){
-   const days=rangeFor('week',this._date).days,events=eventsOn(Object.values(this._events).flat().filter(e=>e.calendar.kind==='meals'),this._date);
-   return `${this._phonePeriod('week')}<div class="phone-meal-dates">${days.map(date=>button(`<small>${format(date,{weekday:'short'})}</small><b>${date.getDate()}</b>`,'phone-meal-day',`phone-meal-date ${dateKey(date)===dateKey(this._date)?'active':''}`,`data-date="${dateKey(date)}" aria-label="Dinners for ${format(date,{weekday:'long',month:'long',day:'numeric'})}"`)).join('')}</div><div class="phone-meal-plan"><section><div class="phone-section-heading"><h2>Dinner</h2>${button(icon('plus'),'add-meal','phone-icon',`data-date="${dateKey(this._date)}" aria-label="Plan dinner"`)}</div>${events.map(e=>this._phoneEvent(e)).join('')||'<p class="phone-empty-dinner">No dinner planned yet.</p>'}</section>${this._config.recipes?this._pageButton(icon('book')+' Family recipes','recipes','btn'):''}</div>`;
+   const days=rangeFor('week',this._date).days,events=eventsOn(Object.values(this._events).flat().filter(e=>e.calendar.kind==='meals'),this._date),selKey=dateKey(this._date),now=new Date();
+   return `${this._phonePeriod('week')}<div class="phone-meal-dates">${days.map(date=>{const dk=dateKey(date);return button(`<small>${format(date,{weekday:'short'})}</small><b>${date.getDate()}</b>`,'phone-meal-day',`phone-meal-date ${dk===selKey?'active':''}`,`data-date="${dk}" aria-label="Dinners for ${format(date,{weekday:'long',month:'long',day:'numeric'})}"`);}).join('')}</div><div class="phone-meal-plan"><section><div class="phone-section-heading"><h2>Dinner</h2>${button(icon('plus'),'add-meal','phone-icon',`data-date="${selKey}" aria-label="Plan dinner"`)}</div>${events.map(e=>this._phoneEvent(e,false,now)).join('')||'<p class="phone-empty-dinner">No dinner planned yet.</p>'}</section>${this._config.recipes?this._pageButton(icon('book')+' Family recipes','recipes','btn'):''}</div>`;
   },
   _phoneRecipes(){return this._recipesPage();},
   _phoneFilters(){
@@ -133,7 +138,9 @@ export function mobileMethods({icon,button,format,time,personStyle,weatherGlyph}
   },
   _phoneNavigate(page){
    if(this._native){this._navigatePage(page);return;}
-   this._page=page;this._view=this._mobile?'week':page==='calendar'?'month':'week';this._date=new Date();this._mobileQuery='';this._mobileListOpen=false;if(page==='calendar')this._pendingFocusDate=dateKey(new Date());this._loadCalendars();
+   this._page=page;this._view=this._mobile?'week':page==='calendar'?'month':'week';this._date=new Date();this._mobileQuery='';this._mobileListOpen=false;this._pendingFocusDate=page==='calendar'?dateKey(new Date()):null;
+   if(page==='home'||page==='calendar'||page==='meals')this._loadCalendars();
+   else this._renderMain();
   },
   _updatePhoneNow(){
    const now=new Date(),top=(now.getHours()*60+now.getMinutes())/60*64;

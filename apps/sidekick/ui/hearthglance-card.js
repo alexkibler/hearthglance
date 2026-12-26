@@ -8,7 +8,7 @@ import {mobileMethods} from './mobile.js';
 import {richTextHTML,richTextField,richTextStyles} from './rich-text.js';
 import {mealRecipeMethods,mealRecipeStyles} from './meal-recipes.js';
 import {nativeCards, pageSubscriptions, navigateView, calendarLocation, nativeStyles} from './native.js';
-import {dateKey,localDate,addDays,midnight,weekStart,rangeFor,escapeHTML as esc,normalizeEvent,eventsOn,uniqueEvents,taskMeta,dinnerMeta,dueToday} from './model.js';
+import {dateKey,localDate,addDays,midnight,weekStart,rangeFor,escapeHTML as esc,normalizeEvent,eventsOn,eventsByDay,uniqueEvents,taskMeta,dinnerMeta,dueToday} from './model.js';
 
 const paths={
  filter:'M4 6h16M7 12h10m-7 6h4',search:'M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
@@ -23,15 +23,23 @@ const paths={
 };
 const icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name==='recipes'?'book':name]||paths.calendar}"/></svg>`;
 const weatherGlyph=condition=>({sunny:'☀',partlycloudy:'⛅',cloudy:'☁',rainy:'☂',pouring:'☂',snowy:'❄','snowy-rainy':'❄',fog:'≋',windy:'≋','windy-variant':'≋','clear-night':'☾',lightning:'ϟ','lightning-rainy':'ϟ'}[condition]||'☁');
-const format=(date,options)=>new Intl.DateTimeFormat('en-US',options).format(date);
-const time=date=>format(date,{hour:'numeric',minute:'2-digit'});
+const formatters=new Map();
+const format=(date,options)=>{
+ let key='';
+ if(options)for(const k in options){const v=options[k];if(v!==undefined)key+=k+'='+v+';';}
+ let f=formatters.get(key);
+ if(!f){f=new Intl.DateTimeFormat('en-US',options);formatters.set(key,f);}
+ return f.format(date);
+};
+const timeOptions={hour:'numeric',minute:'2-digit'};
+const time=date=>format(date,timeOptions);
 const repeatLabels={none:'One time',daily:'Every day',weekdays:'Weekdays',weekly:'Every week'};
 const personStyle=p=>`--color:${p.color};--pale:${p.pale}`;
 const button=(label,action,classes='btn',attrs='')=>`<button type="button" class="${classes}" data-action="${action}" ${attrs}>${label}</button>`;
 
 class HearthglanceCard extends HTMLElement {
  constructor(){
-  super();this.attachShadow({mode:'open'});this._events={};this._tasks={};this._forecast=[];this._unsubs=[];this._calendarUnsubs=[];this._errors=new Map();this._date=new Date();this._page='home';this._view='week';this._list=0;this._busy=false;this._generation=0;this._eventIndex=[];
+  super();this.attachShadow({mode:'open'});this._events={};this._eventRanges={};this._todayEvents={};this._loading=false;this._tasks={};this._serverTasks={};this._pendingToggles=new Map();this._forecast=[];this._unsubs=[];this._calendarUnsubs=[];this._errors=new Map();this._date=new Date();this._page='home';this._view='week';this._list=0;this._busy=false;this._generation=0;this._sessionGeneration=0;this._eventIndex=[];this._renderFrame=0;this._renderTimer=0;this._renderScheduled=false;
   this._prefs={};this._hidden=new Set();
   this._phoneMedia=window.matchMedia('(max-width:600px)');this._mobile=this._phoneMedia.matches;
   this._onPhoneResize=()=>{if(!this._native)this._setMobile(this._phoneMedia.matches);};
@@ -52,7 +60,7 @@ class HearthglanceCard extends HTMLElement {
   this._stop();this._config=normalized;this._native=Boolean(normalized.page);this.toggleAttribute('data-native',this._native);this._subscriptions=pageSubscriptions(normalized);this._pages=enabledPages(normalized);this._page=normalized.page||'home';this._list=0;
   this._view=this._page==='calendar'&&!this._mobile?'month':'week';
   if(this._native&&this._page==='calendar'){const location=calendarLocation(window.location?.search||'');if(location.date)this._date=location.date;if(location.view)this._view=this._mobile&&location.view==='day'?'week':location.view;}
-  this._events={};this._tasks={};this._recipes=[];this._recipeReady=false;this._mealDraft=null;this._recipeQuery='';this._recipeCategory='';this._recipeFavorites=false;this._errors.clear();this._forecast=[];
+  this._events={};this._eventRanges={};this._todayEvents={};this._loading=false;this._tasks={};this._serverTasks={};this._pendingToggles.clear();this._recipes=[];this._recipeReady=false;this._mealDraft=null;this._recipeQuery='';this._recipeCategory='';this._recipeFavorites=false;this._errors.clear();this._forecast=[];this._forecastCacheSource=null;this._personMapConfig=null;
   this._storageKey='hearthglance:'+normalized.storage_key;
   try{const prefs=JSON.parse(localStorage.getItem(this._storageKey)||'{}');this._prefs=prefs&&typeof prefs==='object'&&!Array.isArray(prefs)?prefs:{};}catch{this._prefs={};}
   this._hidden=new Set(Array.isArray(this._prefs.hidden)?this._prefs.hidden.filter(id=>typeof id==='string'):[]);
@@ -75,8 +83,36 @@ class HearthglanceCard extends HTMLElement {
  connectedCallback(){this._active=true;this._phoneMedia.addEventListener('change',this._onPhoneResize);this._resizeObserver?.observe(this);if(this._config){this._renderShell();this._start();}}
  disconnectedCallback(){this._active=false;this._phoneMedia.removeEventListener('change',this._onPhoneResize);this._resizeObserver?.disconnect();this._stop();}
  _setMobile(mobile){if(this._mobile===mobile)return;if(this.shadowRoot.querySelector('#modal-root'))this._closeModal();this._mobile=mobile;if(mobile&&this._view==='day')this._view='week';this._renderShell();this._loadCalendars();}
+ _scheduleRender(){
+  if(this._renderScheduled)return;
+  this._renderScheduled=true;
+  const run=()=>{this._cancelRender();this._renderMain();};
+  if(typeof requestAnimationFrame==='function'&&!(typeof document!=='undefined'&&document.hidden)){
+   const frame=requestAnimationFrame(run);
+   if(this._renderScheduled){this._renderFrame=frame;this._renderTimer=setTimeout(run,50);}
+  }else{
+   const timer=setTimeout(run,0);
+   if(this._renderScheduled)this._renderTimer=timer;
+  }
+ }
+ _cancelRender(){
+  this._renderScheduled=false;
+  if(this._renderFrame){if(typeof cancelAnimationFrame==='function')cancelAnimationFrame(this._renderFrame);this._renderFrame=0;}
+  if(this._renderTimer){clearTimeout(this._renderTimer);this._renderTimer=0;}
+ }
+ _syncTasks(entity){
+  const base=this._serverTasks[entity]||[];
+  let hasPending=false;
+  for(const p of this._pendingToggles.values()){if(p.entity===entity){hasPending=true;break;}}
+  if(!hasPending){this._tasks[entity]=base;return;}
+  this._tasks[entity]=base.map(item=>{
+   const p=this._pendingToggles.get(entity+'\0'+item.uid);
+   if(!p)return item;
+   return p.hasDescription?{...item,status:p.status,description:p.description}:{...item,status:p.status};
+  });
+ }
  _stop(){
-  this._started=false;clearInterval(this._clockTimer);clearTimeout(this._toastTimer);this._generation++;this._sessionGeneration=(this._sessionGeneration||0)+1;
+  this._started=false;this._cancelRender();this._pendingToggles.clear();clearInterval(this._clockTimer);clearTimeout(this._toastTimer);this._generation++;this._sessionGeneration=(this._sessionGeneration||0)+1;
   for(const unsub of [...this._unsubs,...this._calendarUnsubs])Promise.resolve().then(unsub).catch(()=>{});
   this._unsubs=[];this._calendarUnsubs=[];
  }
@@ -87,14 +123,14 @@ class HearthglanceCard extends HTMLElement {
   const entities=this._subscriptions.todos;
   for(const entity of entities){
    try{
-    const unsub=await this._hass.connection.subscribeMessage(message=>{if(session!==this._sessionGeneration)return;this._tasks[entity]=message.items||[];if(entity===this._config.recipes)this._recipeReady=true;this._errors.delete(entity);this._renderMain();this._renderMealRecipes();},{type:'todo/item/subscribe',entity_id:entity});
+    const unsub=await this._hass.connection.subscribeMessage(message=>{if(session!==this._sessionGeneration)return;this._serverTasks[entity]=message.items||[];this._syncTasks(entity);if(entity===this._config.recipes)this._recipeReady=true;this._errors.delete(entity);this._scheduleRender();this._renderMealRecipes();},{type:'todo/item/subscribe',entity_id:entity});
     if(!this._started||session!==this._sessionGeneration){unsub();return;}this._unsubs.push(unsub);
    }catch(error){if(session!==this._sessionGeneration)return;this._errors.set(entity,'A task list is unavailable. Try Refresh.');}
   }
   if(this._subscriptions.recipes)await this._startRecipes(session);
   if(session!==this._sessionGeneration)return;
   if(this._subscriptions.weather&&this._config.weather)try{
-   const unsub=await this._hass.connection.subscribeMessage(message=>{if(session!==this._sessionGeneration)return;this._forecast=message.forecast||[];this._renderWeather();this._renderMain();},{type:'weather/subscribe_forecast',entity_id:this._config.weather,forecast_type:'daily'});
+   const unsub=await this._hass.connection.subscribeMessage(message=>{if(session!==this._sessionGeneration)return;this._forecast=message.forecast||[];this._renderWeather();this._scheduleRender();},{type:'weather/subscribe_forecast',entity_id:this._config.weather,forecast_type:'daily'});
    if(this._started&&session===this._sessionGeneration)this._unsubs.push(unsub);else unsub();
   }catch(error){if(session===this._sessionGeneration)this._errors.set('weather','The weather forecast is unavailable.');}
   if(session===this._sessionGeneration)this._loadCalendars();
@@ -103,15 +139,26 @@ class HearthglanceCard extends HTMLElement {
   if(!this._started)return;
   const gen=++this._generation;
   for(const unsub of this._calendarUnsubs)Promise.resolve().then(unsub).catch(()=>{});
-  this._calendarUnsubs=[];this._loading=true;this._events={};this._renderMain();
-  const range=this._calendarRange();
+  this._calendarUnsubs=[];
+  const range=this._calendarRange(),calendars=this._subscriptions.calendars;
+  const nextEvents={};
+  for(const calendar of calendars){
+   const prev=this._eventRanges[calendar.entity];
+   if(prev&&prev.start<=range.start&&prev.end>=range.end&&this._events[calendar.entity]){
+    nextEvents[calendar.entity]=this._events[calendar.entity].filter(e=>e.start<range.end&&e.end>range.start);
+    this._eventRanges[calendar.entity]=range;
+   }else delete this._eventRanges[calendar.entity];
+  }
+  this._events=nextEvents;
+  let remaining=calendars.length;
+  this._loading=remaining>0;
+  this._scheduleRender();
+  if(!remaining)return;
   const min=midnight(new Date()),max=addDays(min,1);
   // Keep today's agenda available even while browsing another week.
   const currentInRange=range.start<=min&&range.end>=max;
-  let remaining=this._subscriptions.calendars.length;
-  if(!remaining){this._loading=false;this._renderMain();return;}
-  const done=()=>{if(gen===this._generation){remaining--;this._loading=remaining>0;this._renderMain();}};
-  for(const calendar of this._subscriptions.calendars){
+  const done=()=>{if(gen===this._generation){remaining--;this._loading=remaining>0;this._scheduleRender();}};
+  for(const calendar of calendars){
    this._subscribeCalendar(calendar,range,gen,currentInRange,done);
   }
  }
@@ -120,28 +167,30 @@ class HearthglanceCard extends HTMLElement {
   try{
    const unsub=await this._hass.connection.subscribeMessage(message=>{
     if(gen!==this._generation)return;
-    if(message.events===null){this._errors.set(calendar.entity,`${calendar.name} could not sync. Try Refresh.`);}
-    else{this._events[calendar.entity]=(message.events||[]).map(e=>normalizeEvent(e,calendar));this._errors.delete(calendar.entity);}
-    if(!received){received=true;done();}else this._renderMain();
+    if(message.events===null){delete this._events[calendar.entity];delete this._eventRanges[calendar.entity];this._errors.set(calendar.entity,`${calendar.name} could not sync. Try Refresh.`);}
+    else{this._events[calendar.entity]=(message.events||[]).map(e=>normalizeEvent(e,calendar));this._eventRanges[calendar.entity]=range;this._errors.delete(calendar.entity);}
+    if(!received){received=true;done();}else this._scheduleRender();
    },{type:'calendar/event/subscribe',entity_id:calendar.entity,start:range.start.toISOString(),end:range.end.toISOString()});
    if(gen===this._generation)this._calendarUnsubs.push(unsub);else unsub();
    if(!currentInRange){
     const today=midnight(new Date()),end=addDays(today,1);
     const events=await this._hass.callApi('GET',`calendars/${calendar.entity}?start=${encodeURIComponent(today.toISOString())}&end=${encodeURIComponent(end.toISOString())}`);
-    if(gen===this._generation){this._todayEvents||={};this._todayEvents[calendar.entity]=events.map(e=>normalizeEvent(e,calendar));this._renderMain();}
+    if(gen===this._generation){this._todayEvents||={};this._todayEvents[calendar.entity]=events.map(e=>normalizeEvent(e,calendar));this._scheduleRender();}
    }
-  }catch(error){if(gen===this._generation){this._errors.set(calendar.entity,`${calendar.name} is unavailable. Try Refresh.`);if(!received){received=true;done();}}}
+  }catch(error){if(gen===this._generation){if(!received){delete this._events[calendar.entity];delete this._eventRanges[calendar.entity];}this._errors.set(calendar.entity,`${calendar.name} is unavailable. Try Refresh.`);if(!received){received=true;done();}else this._scheduleRender();}}
  }
  _savePrefs(){this._prefs.hidden=[...this._hidden];try{localStorage.setItem(this._storageKey,JSON.stringify(this._prefs));}catch{}}
  _renderShell(){
   if(!this._config)return;
   if(this._native){this._renderNativeShell();return;}
   this.shadowRoot.innerHTML=`<style>${styles}${mobileStyles}${solarStyles}${recipeStyles}${mealRecipeStyles}${richTextStyles}${standaloneStyles}${photoStyles}</style><div class="app ${this._mobile?'phone':''} ${this._prefs.dark?'theme-dark':''}"><nav class="rail" aria-label="Dashboard navigation"><a class="brand ha-home" href="./" title="Hearthglance home" aria-label="Hearthglance home">${icon('ha')}</a>${[['home','Family'],['calendar','Calendar'],['tasks','Chores'],['list','Lists'],['meals','Dinners'],['recipes','Recipes'],['photos','Photos']].filter(([id])=>this._pages.includes(id)).map(([id,label])=>button(`${icon(id)}<span>${label}</span>`,'page','nav',`data-page="${id}" aria-label="${label}"`)).join('')}<div class="rail-bottom">${button(icon('settings'),'settings','icon-btn','aria-label="Dashboard settings"')}</div></nav><div class="body"><header class="topbar"><div class="clock"><div class="clock-time"></div><div class="clock-date"></div></div><div class="weather"></div><div class="connection" role="status"><span class="dot"></span><span class="connection-label">Connected to home</span></div></header><main class="main"></main></div></div><div id="modal-root" class="${this._mobile?'phone-ui':''} ${this._prefs.dark?'theme-dark':''}"></div><div id="toast-root" aria-live="polite"></div>`;
-  this._updateClock();this._renderWeather();this._renderMain();
+  const main=this.shadowRoot.querySelector('.main');if(main)main._lastHTML=undefined;
+  this._updateClock();this._renderMain();
  }
  _renderNativeShell(){
   const header=this._page==='header';
   this.shadowRoot.innerHTML=`<style>${styles}${mobileStyles}${solarStyles}${recipeStyles}${mealRecipeStyles}${richTextStyles}${nativeStyles}</style><div class="app native ${this._mobile?'phone':''}"><div class="body">${header?'<header class="topbar"><div class="clock"><div class="clock-time"></div><div class="clock-date"></div></div><div class="weather"></div><div class="connection" role="status"><span class="dot"></span><span class="connection-label">Connected to home</span></div></header>':'<main class="main"></main>'}</div></div><div id="modal-root" class="${this._mobile?'phone-ui':''}"></div><div id="toast-root" aria-live="polite"></div>`;
+  const main=this.shadowRoot.querySelector('.main');if(main)main._lastHTML=undefined;
   this._syncNativeTheme();this._updateClock();this._renderMain();
  }
  _syncNativeTheme(){
@@ -160,8 +209,8 @@ class HearthglanceCard extends HTMLElement {
  }
  _updateClock(){
   const now=new Date(),clock=this.shadowRoot.querySelector('.clock-time'),date=this.shadowRoot.querySelector('.clock-date');
-  if(clock){const parts=format(now,{hour:'numeric',minute:'2-digit'}).split(' ');clock.innerHTML=`${esc(parts[0])}<small>${esc(parts[1])}</small>`;}
-  if(date)date.innerHTML=`<strong>${format(now,{weekday:'long'})}</strong>${format(now,{month:'long',day:'numeric'})}`;
+  if(clock){const parts=format(now,timeOptions).split(' '),html=`${esc(parts[0])}<small>${esc(parts[1])}</small>`;if(clock._lastHTML!==html){clock.innerHTML=html;clock._lastHTML=html;}}
+  if(date){const html=`<strong>${format(now,{weekday:'long'})}</strong>${format(now,{month:'long',day:'numeric'})}`;if(date._lastHTML!==html){date.innerHTML=html;date._lastHTML=html;}}
   this._renderWeather();this._updateConnection();if(this._mobile)this._updatePhoneNow();
  }
  _updateConnection(){
@@ -170,21 +219,22 @@ class HearthglanceCard extends HTMLElement {
   el.querySelector('.connection-label').textContent=connected?'Connected to home':'Reconnecting…';
   el.title=connected?'Connected to Home Assistant':'Reconnecting to Home Assistant';
  }
- _solarDayHTML(date){
-  const reading=solarForDate(this._config.solar,this._hass?.states,date,new Date(),this._hass?.connected);
+ _solarDayHTML(date,today=new Date()){
+  const reading=solarForDate(this._config.solar,this._hass?.states,date,today,this._hass?.connected);
   if(!reading)return '';
   const {actual,forecast}=reading,label=actual&&forecast?'Solar actual / forecast':actual?'Solar actual':'Solar forecast';
   const value=[actual,forecast].filter(Boolean).map(r=>r.value).join(' / ');
   return `<span class="weather-solar" title="${esc(label)}" aria-label="${esc(label+': '+value+' kWh')}"><b>${esc(value)}<span class="solar-unit">kWh</span></b></span>`;
  }
  _weatherHTML(){
-  if(!this._hass||!this._config.weather&&!this._config.solar)return '';
+  if(!this._hass||!this._config.weather&&!this._config.solar)return this._lastWeatherHTML='';
   const weather=this._hass.states[this._config.weather],available=weather&&!['unknown','unavailable'].includes(weather.state);
   const condition=available?weather.state.replaceAll('-',' ').replace('partlycloudy','Partly cloudy'):'';
-  const today=new Date(),solar=this._solarDayHTML(today);
-  let future=this._forecast.filter(f=>dateKey(localDate(f.datetime))>dateKey(today)).slice(0,5);
-  if(!future.length&&(this._config.solar?.forecast_tomorrow||this._config.solar?.forecasts?.length>1))future=[{datetime:addDays(today,1).toISOString()}];
-  return `<div class="weather-now">${available?`<span class="weather-icon">${weatherGlyph(weather.state)}</span>`:''}<div><div class="weather-temp">${available?`${Math.round(weather.attributes.temperature)}°<small>${esc((weather.attributes.temperature_unit||'F').replace('°',''))}</small>`:'Today'}</div><div class="weather-label">${available?'Today · '+esc(condition[0].toUpperCase()+condition.slice(1)):this._config.weather?'Weather unavailable':''}</div>${solar}</div></div><div class="forecast">${future.map(f=>`<div class="forecast-day">${format(localDate(f.datetime),{weekday:'short'})}${f.condition?`<span class="weather-icon">${weatherGlyph(f.condition)}</span><b>${Math.round(f.temperature)}° <span style="color:var(--muted)">${f.templow==null?'':Math.round(f.templow)+'°'}</span></b>`:''}${this._solarDayHTML(localDate(f.datetime))}</div>`).join('')}</div>`;
+  const today=new Date(),todayKey=dateKey(today),solar=this._solarDayHTML(today,today);
+  let future=[];
+  for(const f of this._forecast){const d=localDate(f.datetime);if(dateKey(d)>todayKey){future.push({f,d});if(future.length===5)break;}}
+  if(!future.length&&(this._config.solar?.forecast_tomorrow||this._config.solar?.forecasts?.length>1)){const d=addDays(today,1);future=[{f:{datetime:d.toISOString()},d}];}
+  return this._lastWeatherHTML=`<div class="weather-now">${available?`<span class="weather-icon">${weatherGlyph(weather.state)}</span>`:''}<div><div class="weather-temp">${available?`${Math.round(weather.attributes.temperature)}°<small>${esc((weather.attributes.temperature_unit||'F').replace('°',''))}</small>`:'Today'}</div><div class="weather-label">${available?'Today · '+esc(condition[0].toUpperCase()+condition.slice(1)):this._config.weather?'Weather unavailable':''}</div>${solar}</div></div><div class="forecast">${future.map(({f,d})=>`<div class="forecast-day">${format(d,{weekday:'short'})}${f.condition?`<span class="weather-icon">${weatherGlyph(f.condition)}</span><b>${Math.round(f.temperature)}° <span style="color:var(--muted)">${f.templow==null?'':Math.round(f.templow)+'°'}</span></b>`:''}${this._solarDayHTML(d,today)}</div>`).join('')}</div>`;
  }
  // Data for the slideshow's clock/weather/next-event strip. Events are the ones already loaded for the dashboard
  // (today plus the current calendar range); meal plans aren't appointments, so they're left out.
@@ -197,30 +247,44 @@ class HearthglanceCard extends HTMLElement {
    condition:text[0].toUpperCase()+text.slice(1),glyph:weatherGlyph(state.state)}:null,events};
  }
  _renderWeather(){
-  for(const el of this.shadowRoot.querySelectorAll('.weather, .phone-weather-strip'))el.innerHTML=this._weatherHTML();
+  const nodes=this.shadowRoot.querySelectorAll('.weather, .phone-weather-strip');
+  if(!nodes.length)return;
+  const html=this._weatherHTML();
+  for(const el of nodes){if(el._lastWeatherHTML!==html){el.innerHTML=html;el._lastWeatherHTML=html;}}
  }
  _visibleEvents(today=false){
   let data=this._events;
-  if(today){const r=this._calendarRange();if(!(r.start<=midnight(new Date())&&r.end>new Date()))data=this._todayEvents||{};}
+  if(today){const now=new Date(),r=this._calendarRange();if(!(r.start<=midnight(now)&&r.end>now))data=this._todayEvents||{};}
   return uniqueEvents(Object.values(data).flat().filter(e=>!this._hidden.has(e.calendar.person)&&!this._hidden.has(e.calendar.entity))).filter(e=>e.calendar.kind!=='meals'||this._prefs.showMeals!==false);
  }
- _person(id){return this._config.people.find(p=>p.id===id)||this._config.people[0];}
+ _person(id){
+  if(this._personMapConfig!==this._config){
+   this._personMapConfig=this._config;
+   this._personMap=new Map(this._config.people.map(p=>[p.id,p]));
+  }
+  return this._personMap.get(id)||this._config.people[0];
+ }
  _calStyle(calendar){return personStyle(this._person(calendar.person));}
- _eventButton(e,compact=false){
+ _eventButton(e,compact=false,now=new Date()){
   const index=this._eventIndex.push(e)-1;
   if(compact)return button(`${e.allDay?'':esc(time(e.start))+' '}${esc(e.title)}`,'event','month-event',`data-index="${index}" style="${this._calStyle(e.calendar)}" title="${esc(e.title)}"`);
-  return button(`<span class="event-time">${e.allDay?'All day':esc(time(e.start))}</span><span class="event-title">${esc(e.title)}</span>${e.location?`<span class="event-location">${esc(e.location)}</span>`:''}`,'event',`event ${e.end<new Date()?'past':''}`,`data-index="${index}" style="${this._calStyle(e.calendar)}"`);
+  return button(`<span class="event-time">${e.allDay?'All day':esc(time(e.start))}</span><span class="event-title">${esc(e.title)}</span>${e.location?`<span class="event-location">${esc(e.location)}</span>`:''}`,'event',`event ${e.end<now?'past':''}`,`data-index="${index}" style="${this._calStyle(e.calendar)}"`);
  }
  _renderMain(){
+  this._cancelRender();
   const main=this.shadowRoot.querySelector('.main');if(!main||!this._config)return;
-  const scroll=main.scrollTop;this._eventIndex=[];main.dataset.page=this._page;
+  this._eventIndex=[];main.dataset.page=this._page;
   if(this._mobile){this._renderMobileMain();return;}
   for(const nav of this.shadowRoot.querySelectorAll('.nav')){const active=nav.dataset.page===this._page;nav.classList.toggle('active',active);nav.setAttribute('aria-current',active?'page':'false');}
   const titles={photos:['SHARED MOMENTS','Family Photos','Pictures for everyone, and for the wall.'],home:['YOUR FAMILY, AT A GLANCE','A little more together.','The week ahead, and what matters today.'],calendar:['THE FAMILY SCHEDULE','Calendar','One place for everyone’s plans.'],tasks:['SMALL THINGS, SHARED','Chores & routines','A little teamwork goes a long way.'],list:['LESS TO REMEMBER','Shared lists','For the things you need, and the things to do.'],meals:['AROUND THE TABLE','Dinners','Good food. One less decision.'],recipes:['FAMILY FAVORITES','Recipes','Your family favorites, ready for the week.']};
   const [eyebrow,title,subtitle]=titles[this._page];
-  main.innerHTML=`${this._native?'':`<div class="page-head"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><div class="subtitle">${subtitle}</div></div>${this._pageActions()}</div>`}${this._errors.size?`<div class="error-banner" role="alert"><span>${esc([...new Set(this._errors.values())].join(' '))}</span>${button('Retry','refresh','text-link')}</div>`:''}${this._page==='home'||this._page==='calendar'?this._calendarPage():this._page==='tasks'?this._choresPage():this._page==='list'?this._listsPage():this._page==='recipes'?this._phoneRecipes():this._page==='photos'?'<div data-photos-slot></div>':this._mealsPage()}`;
-  mountPhotos(this,main);
-  main.scrollTop=scroll;
+  const html=`${this._native?'':`<div class="page-head"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><div class="subtitle">${subtitle}</div></div>${this._pageActions()}</div>`}${this._errors.size?`<div class="error-banner" role="alert"><span>${esc([...new Set(this._errors.values())].join(' '))}</span>${button('Retry','refresh','text-link')}</div>`:''}${this._page==='home'||this._page==='calendar'?this._calendarPage():this._page==='tasks'?this._choresPage():this._page==='list'?this._listsPage():this._page==='recipes'?this._phoneRecipes():this._page==='photos'?'<div data-photos-slot></div>':this._mealsPage()}`;
+  if(main._lastHTML!==html){
+   const scroll=main.scrollTop;
+   main.innerHTML=html;main._lastHTML=html;
+   mountPhotos(this,main);
+   main.scrollTop=scroll;
+  }
  }
  _mountPhotos(main){mountPhotos(this,main);}
  _pageActions(){
@@ -249,20 +313,31 @@ class HearthglanceCard extends HTMLElement {
   if(view==='day')label=format(this._date,{weekday:'long',month:'long',day:'numeric'});
   return `<div class="cal-toolbar"><div class="cal-title">${esc(label)}</div><div class="date-nav">${button(icon('left'),'previous','icon-btn small','aria-label="Previous period"')}${button('Today','today','btn small')}${button(icon('right'),'next','icon-btn small','aria-label="Next period"')}</div>${(this._native||this._standalone)&&this._page==='meals'?this._pageActions():''}</div>`;
  }
- _dayWeather(date){
-  const f=this._forecast.find(x=>dateKey(localDate(x.datetime))===dateKey(date));
-  return `<span class="day-weather">${f?`${weatherGlyph(f.condition)} ${Math.round(f.temperature)}°${f.templow==null?'':' / '+Math.round(f.templow)+'°'}`:''}</span>`;
+ _forecastMap(){
+  if(this._forecastCacheSource===this._forecast)return this._forecastCache;
+  this._forecastCacheSource=this._forecast;
+  const map=new Map();
+  for(const f of this._forecast){
+   const k=dateKey(localDate(f.datetime));
+   if(!map.has(k))map.set(k,`<span class="day-weather">${weatherGlyph(f.condition)} ${Math.round(f.temperature)}°${f.templow==null?'':' / '+Math.round(f.templow)+'°'}</span>`);
+  }
+  return this._forecastCache=map;
  }
- _dayHeader(date){return button(`<span class="day-name">${format(date,{weekday:'short'})}</span><span class="day-number">${date.getDate()}</span>${this._dayWeather(date)}`,'day','day-header',`data-date="${dateKey(date)}" aria-label="Show ${format(date,{weekday:'long',month:'long',day:'numeric'})}"`);}
+ _dayWeather(date,key=dateKey(date)){
+  return this._forecastMap().get(key)||'<span class="day-weather"></span>';
+ }
+ _dayHeader(date,dk=dateKey(date)){return button(`<span class="day-name">${format(date,{weekday:'short'})}</span><span class="day-number">${date.getDate()}</span>${this._dayWeather(date,dk)}`,'day','day-header',`data-date="${dk}" aria-label="Show ${format(date,{weekday:'long',month:'long',day:'numeric'})}"`);}
  _calendarHTML(){
-  const range=rangeFor(this._view,this._date),events=this._visibleEvents();
+  const range=rangeFor(this._view,this._date),events=this._visibleEvents(),now=new Date(),todayKey=dateKey(now);
   let content='';
   if(this._view==='month'){
-   content=`<div class="month-labels">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<span class="day-name">${d}</span>`).join('')}</div><div class="month-grid">${range.days.map(date=>{const ev=eventsOn(events,date),limit=ev.length>2?1:2;return `<div class="month-day ${date.getMonth()!==this._date.getMonth()?'other':''} ${dateKey(date)===dateKey(new Date())?'today':''}">${button(`<b>${date.getDate()}</b>${this._dayWeather(date)}`,'day','month-date',`data-date="${dateKey(date)}" aria-label="Show ${format(date,{month:'long',day:'numeric'})}"`)}${ev.slice(0,limit).map(e=>this._eventButton(e,true)).join('')}${ev.length>limit?button(`+${ev.length-limit} more`,'day','more',`data-date="${dateKey(date)}"`):''}</div>`;}).join('')}</div>`;
+   const buckets=eventsByDay(events,range.days),month=this._date.getMonth();
+   content=`<div class="month-labels">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<span class="day-name">${d}</span>`).join('')}</div><div class="month-grid">${range.days.map((date,i)=>{const dk=dateKey(date),ev=buckets[i],limit=ev.length>2?1:2;return `<div class="month-day ${date.getMonth()!==month?'other':''} ${dk===todayKey?'today':''}">${button(`<b>${date.getDate()}</b>${this._dayWeather(date,dk)}`,'day','month-date',`data-date="${dk}" aria-label="Show ${format(date,{month:'long',day:'numeric'})}"`)}${ev.slice(0,limit).map(e=>this._eventButton(e,true,now)).join('')}${ev.length>limit?button(`+${ev.length-limit} more`,'day','more',`data-date="${dk}"`):''}</div>`;}).join('')}</div>`;
   }else if(this._view==='day'){
-   const ev=eventsOn(events,this._date);content=`<div class="day-view">${ev.length?ev.map(e=>this._eventButton(e)).join(''):`<div class="empty">${icon('sun')}<strong>A little breathing room.</strong>No events on this day.${button('Add an event','add-event','btn small')}</div>`}</div>`;
+   const ev=eventsOn(events,this._date);content=`<div class="day-view">${ev.length?ev.map(e=>this._eventButton(e,false,now)).join(''):`<div class="empty">${icon('sun')}<strong>A little breathing room.</strong>No events on this day.${button('Add an event','add-event','btn small')}</div>`}</div>`;
   }else{
-   content=`<div class="week-grid ${this._view==='schedule'?'schedule':''}">${range.days.map(date=>{const ev=eventsOn(events,date);return `<section class="day-column ${dateKey(date)===dateKey(new Date())?'today':''}">${this._dayHeader(date)}<div class="day-events">${ev.length?ev.map(e=>this._eventButton(e)).join(''):`<div class="no-events">${this._loading?'Loading…':'No plans yet'}</div>`}</div></section>`;}).join('')}</div>`;
+   const buckets=eventsByDay(events,range.days);
+   content=`<div class="week-grid ${this._view==='schedule'?'schedule':''}">${range.days.map((date,i)=>{const dk=dateKey(date),ev=buckets[i];return `<section class="day-column ${dk===todayKey?'today':''}">${this._dayHeader(date,dk)}<div class="day-events">${ev.length?ev.map(e=>this._eventButton(e,false,now)).join(''):`<div class="no-events">${this._loading?'Loading…':'No plans yet'}</div>`}</div></section>`;}).join('')}</div>`;
   }
   return `<section class="calendar" aria-label="${this._view} calendar">${this._toolbar()}${content}</section>`;
  }
@@ -277,24 +352,27 @@ class HearthglanceCard extends HTMLElement {
  }).join('');}
  _todayTasksHTML(){
   if(!this._pages.includes('tasks'))return '';
-  const people=this._config.people.filter(p=>p.todo&&!this._hidden.has(p.id));
-  const entries=people.flatMap(p=>(this._tasks[p.todo]||[]).filter(i=>dueToday(i)).map(item=>({person:p,item})));
+  const now=new Date(),people=this._config.people.filter(p=>p.todo&&!this._hidden.has(p.id));
+  const entries=people.flatMap(p=>(this._tasks[p.todo]||[]).filter(i=>dueToday(i,now)).map(item=>({person:p,item})));
   const done=entries.filter(x=>x.item.status==='completed').length;
   return `<section class="panel"><div class="panel-head"><h2>A little teamwork</h2><span class="count">${done}/${entries.length} done</span></div>${entries.filter(x=>x.item.status!=='completed').slice(0,3).map(({person,item})=>this._taskRows(person.todo,[item],true)).join('')||`<div class="empty">${icon('check')}${entries.length?'All caught up. Nice teamwork!':'No chores for today.'}</div>`}${this._pageButton('View all chores →','tasks')}</section>`;
  }
  _renderSolar(){this._renderWeather();}
  _groceryHTML(){if(!this._config.lists.length)return '';const list=this._config.lists[0],items=(this._tasks[list.entity]||[]).filter(i=>i.status!=='completed');return `<section class="panel"><div class="panel-head"><h2>${esc(list.name)}</h2><span class="count">${items.length} ${items.length===1?'item':'items'}</span></div>${this._taskRows(list.entity,items.slice(0,3),true)||`<div class="empty">The list is clear.<br>Add something before you forget.</div>`}${button('+ Add to list','quick-grocery','text-link')}</section>`;}
  _choresPage(){
+  const now=new Date();
   return `<div class="filters-row">${this._profiles()}${(this._native||this._standalone)?this._pageActions():'<span class="section-note">Tap a check to complete. Recurring chores return when due.</span>'}</div><div class="person-grid">${this._config.people.filter(p=>p.todo&&!this._hidden.has(p.id)).map(p=>{
-   const items=this._tasks[p.todo]||[],today=items.filter(i=>dueToday(i)),done=today.filter(i=>i.status==='completed').length;
-   return `<section class="panel" style="${personStyle(p)}"><div class="person-head"><span class="avatar">${esc(p.initial)}</span><div><h2>${esc(p.name)}</h2><small>${done} of ${today.length} done today</small></div></div><div class="progress"><span style="width:${today.length?100*done/today.length:0}%"></span></div>${this._taskRows(p.todo,today.filter(i=>i.status!=='completed'))}${this._taskRows(p.todo,today.filter(i=>i.status==='completed'))}${!today.length?'<div class="empty">Nothing due today.</div>':''}${items.some(i=>i.status!=='completed'&&!dueToday(i))?`<div class="completed-label">Coming up</div>${this._taskRows(p.todo,items.filter(i=>i.status!=='completed'&&!dueToday(i)))}`:''}${items.some(i=>i.status==='completed'&&!dueToday(i))?`<details><summary class="completed-label">Completed earlier</summary>${this._taskRows(p.todo,items.filter(i=>i.status==='completed'&&!dueToday(i)))}</details>`:''}${button('+ Add a chore','add-task','text-link',`data-person="${p.id}"`)}</section>`;
+   const items=this._tasks[p.todo]||[],todayPending=[],todayDone=[],upcoming=[],earlierDone=[];
+   for(const i of items){const isDone=i.status==='completed';if(dueToday(i,now))(isDone?todayDone:todayPending).push(i);else (isDone?earlierDone:upcoming).push(i);}
+   const totalToday=todayPending.length+todayDone.length;
+   return `<section class="panel" style="${personStyle(p)}"><div class="person-head"><span class="avatar">${esc(p.initial)}</span><div><h2>${esc(p.name)}</h2><small>${todayDone.length} of ${totalToday} done today</small></div></div><div class="progress"><span style="width:${totalToday?100*todayDone.length/totalToday:0}%"></span></div>${this._taskRows(p.todo,todayPending)}${this._taskRows(p.todo,todayDone)}${!totalToday?'<div class="empty">Nothing due today.</div>':''}${upcoming.length?`<div class="completed-label">Coming up</div>${this._taskRows(p.todo,upcoming)}`:''}${earlierDone.length?`<details><summary class="completed-label">Completed earlier</summary>${this._taskRows(p.todo,earlierDone)}</details>`:''}${button('+ Add a chore','add-task','text-link',`data-person="${p.id}"`)}</section>`;
   }).join('')}</div>`;
  }
  _listsPage(){const list=this._config.lists[this._list],items=this._tasks[list.entity]||[],pending=items.filter(i=>i.status!=='completed'),done=items.filter(i=>i.status==='completed');return `<div class="lists-layout"><nav class="list-nav" aria-label="Shared lists">${this._config.lists.map((l,i)=>button(`${icon('list')}<span>${esc(l.name)}</span><small>${(this._tasks[l.entity]||[]).filter(x=>x.status!=='completed').length}</small>`,'select-list',`list-tab ${i===this._list?'active':''}`,`data-list="${i}"`)).join('')}</nav><section class="panel list-items"><div class="panel-head"><h2>${esc(list.name)}</h2><span class="count">${pending.length} remaining</span>${(this._native||this._standalone)?this._pageActions():''}</div>${this._taskRows(list.entity,pending)||'<div class="empty">All clear. Add something to get started.</div>'}${button('+ Add an item','add-list-item','text-link')}${done.length?`<div class="completed-label">Completed (${done.length})</div>${this._taskRows(list.entity,done)}`:''}</section></div>`;}
  _mealsPage(){
-  const range=rangeFor('week',this._date),events=Object.values(this._events).flat().filter(e=>e.calendar.kind==='meals');
+  const range=rangeFor('week',this._date),events=Object.values(this._events).flat().filter(e=>e.calendar.kind==='meals'),buckets=eventsByDay(events,range.days),now=new Date(),todayKey=dateKey(now);
   const recipes=this._recipeItems();
-  return `<div class="meal-layout"><section class="calendar" aria-label="Weekly dinner planner">${this._toolbar('week')}<div class="meal-week">${range.days.map(date=>`<section class="meal-day ${dateKey(date)===dateKey(new Date())?'today':''}">${this._dayHeader(date)}<div class="dinner-day"><label>Dinner</label>${eventsOn(events,date).map(e=>this._eventButton(e)).join('')}${button('+ Plan dinner','add-meal','meal-add',`data-date="${dateKey(date)}" aria-label="Plan dinner for ${format(date,{weekday:'long'})}"`)}</div></section>`).join('')}</div></section><aside class="panel recipes-panel" ${this._config.recipes?'':'hidden'}><div class="panel-head"><h2>Family favorites</h2>${button(icon('plus'),'add-recipe','icon-btn small','aria-label="Add recipe"')}</div><p class="section-note">Save recipes here, then add them to your week.</p>${recipes.map(r=>button(`${esc(r.summary)}<small>View recipe & plan dinner →</small>`,'recipe','recipe-btn',`data-uid="${esc(r.uid)}"`)).join('')||'<div class="empty">Your favorites belong here.<br>Add your first recipe.</div>'}${button('+ Add a recipe','add-recipe','text-link')}</aside></div>`;
+  return `<div class="meal-layout"><section class="calendar" aria-label="Weekly dinner planner">${this._toolbar('week')}<div class="meal-week">${range.days.map((date,i)=>{const dk=dateKey(date);return `<section class="meal-day ${dk===todayKey?'today':''}">${this._dayHeader(date,dk)}<div class="dinner-day"><label>Dinner</label>${buckets[i].map(e=>this._eventButton(e,false,now)).join('')}${button('+ Plan dinner','add-meal','meal-add',`data-date="${dk}" aria-label="Plan dinner for ${format(date,{weekday:'long'})}"`)}</div></section>`;}).join('')}</div></section><aside class="panel recipes-panel" ${this._config.recipes?'':'hidden'}><div class="panel-head"><h2>Family favorites</h2>${button(icon('plus'),'add-recipe','icon-btn small','aria-label="Add recipe"')}</div><p class="section-note">Save recipes here, then add them to your week.</p>${recipes.map(r=>button(`${esc(r.summary)}<small>View recipe & plan dinner →</small>`,'recipe','recipe-btn',`data-uid="${esc(r.uid)}"`)).join('')||'<div class="empty">Your favorites belong here.<br>Add your first recipe.</div>'}${button('+ Add a recipe','add-recipe','text-link')}</aside></div>`;
  }
  async _click(event){
   if(this._mobile&&event.target.classList.contains('modal-backdrop')&&!this._busy){this._closeModal();return;}
@@ -413,13 +491,35 @@ class HearthglanceCard extends HTMLElement {
  _confirmDelete(kind,value){this._deleteTarget={kind,value};this._openModal('Delete '+(kind==='event'?'event':kind==='recipe'?'recipe':'item')+'?',`<form data-form="delete"><p>Delete <strong>${esc(kind==='event'?value.title:value.item.summary)}</strong>? This removes it from Home Assistant and its connected source, if any. This cannot be undone.</p>${this._formFooter('Delete')}</form>`);}
  _settings(){this._openModal('Make it yours',`<div class="settings-options">${this._native?'':'<label class="settings-row">Dark appearance<input type="checkbox" data-pref="dark" '+(this._prefs.dark?'checked':'')+'></label>'}<label class="settings-row">Dinners on calendar<input type="checkbox" data-pref="showMeals" ${this._prefs.showMeals!==false?'checked':''}></label><div class="eyebrow" style="margin-top:12px">Other calendars</div>${this._config.calendars.filter(c=>c.auxiliary).map(c=>`<label class="settings-row">${esc(c.name)}<input type="checkbox" data-calendar="${c.entity}" ${!this._hidden.has(c.entity)?'checked':''}></label>`).join('')}<p class="section-note">Calendar filters and appearance are saved on this display. Your events, lists, recipes, and chores are stored in Home Assistant.</p><a class="btn" href="/config">Home Assistant settings</a></div>`);}
  async _toggleTask(entity,uid,button){
-  const item=this._tasks[entity]?.find(i=>i.uid===uid);if(!item)return;button.disabled=true;
+  const key=entity+'\0'+uid;
+  if(this._pendingToggles.has(key))return;
+  const item=this._tasks[entity]?.find(i=>i.uid===uid);if(!item)return;
+  let hasPending=false;
+  for(const p of this._pendingToggles.values()){if(p.entity===entity){hasPending=true;break;}}
+  if(!hasPending||!this._serverTasks[entity])this._serverTasks[entity]=this._tasks[entity];
+  const session=this._sessionGeneration;
+  const payload={item:uid,status:item.status==='completed'?'needs_action':'completed'};
+  const isChore=this._config.people.some(p=>p.todo===entity);
+  if(isChore)payload.description=JSON.stringify({hearthglance:{...taskMeta(item),completed_on:payload.status==='completed'?dateKey(new Date()):null}});
+  this._pendingToggles.set(key,{entity,uid,status:payload.status,hasDescription:isChore,description:payload.description});
+  this._syncTasks(entity);
+  this._renderMain();
   try{
-   const payload={item:uid,status:item.status==='completed'?'needs_action':'completed'};
-   if(this._config.people.some(p=>p.todo===entity))payload.description=JSON.stringify({hearthglance:{...taskMeta(item),completed_on:payload.status==='completed'?dateKey(new Date()):null}});
    await this._hass.callService('todo','update_item',payload,{entity_id:entity});
+   if(session!==this._sessionGeneration)return;
+   this._pendingToggles.delete(key);
+   this._syncTasks(entity);
+   const updated=this._tasks[entity]?.find(i=>i.uid===uid);
+   if(!updated||updated.status!==payload.status||(isChore&&updated.description!==payload.description))this._renderMain();
+   else this._scheduleRender();
   }
-  catch(error){this._toast('Could not save: '+(error.message||'Connection unavailable'));button.disabled=false;}
+  catch(error){
+   if(session!==this._sessionGeneration)return;
+   this._pendingToggles.delete(key);
+   this._syncTasks(entity);
+   this._renderMain();
+   this._toast('Could not save: '+(error.message||'Connection unavailable'));
+  }
  }
  async _submit(event){
   const form=event.target.closest('form[data-form]');if(!form)return;event.preventDefault();if(this._busy)return;
@@ -462,6 +562,16 @@ class HearthglanceCard extends HTMLElement {
 }
 Object.assign(HearthglanceCard.prototype,mealRecipeMethods({button}));
 Object.assign(HearthglanceCard.prototype,recipeMethods({icon,button}));
+HearthglanceCard.prototype._startRecipes=async function(session){
+ if(!this._nativeRecipes())return;
+ try{
+  const unsub=await this._hass.connection.subscribeMessage(message=>{
+   if(session!==this._sessionGeneration)return;
+   this._recipes=message.recipes||[];this._recipeReady=true;this._errors.delete('recipes');this._scheduleRender();this._renderMealRecipes?.();
+  },{type:'hearthglance_recipes/subscribe',entity_id:this._config.recipes});
+  if(this._started&&session===this._sessionGeneration)this._unsubs.push(unsub);else unsub();
+ }catch(error){if(session===this._sessionGeneration){this._errors.set('recipes','The recipe library is unavailable. Check the Hearthglance Recipes integration, then Refresh.');this._scheduleRender();}}
+};
 Object.assign(HearthglanceCard.prototype,mobileMethods({icon,button,format,time,personStyle,weatherGlyph}));
 if(!customElements.get('hearthglance-card'))customElements.define('hearthglance-card',HearthglanceCard);
 window.customCards=window.customCards||[];
