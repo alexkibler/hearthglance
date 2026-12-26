@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+const registered=new Map();
+globalThis.HTMLElement=class{attachShadow(){this.shadowRoot={addEventListener(){}}}};
+const listeners=new Map();
+globalThis.window={matchMedia:()=>({matches:true,addEventListener(){},removeEventListener(){}}),visualViewport:{height:844,offsetTop:0,scale:1,addEventListener(k,v){listeners.set(k,v)},removeEventListener(k){listeners.delete(k)}}};
+globalThis.customElements={get:k=>registered.get(k),define:(k,v)=>registered.set(k,v)};
+await import('../ui/hearthglance-card.js');
+const Card=registered.get('hearthglance-card');
+test('editing sheet follows the visible keyboard viewport and releases on close',()=>{
+ const card=new Card(), values=new Map();let attr=false,modal=true;
+ const root={style:{setProperty:(k,v)=>values.set(k,v),removeProperty:k=>values.delete(k)},querySelector:()=>modal?{}:null,toggleAttribute:(k,v)=>{attr=v}};
+ card.shadowRoot.querySelector=()=>root;
+ card.connectedCallback();
+ assert.equal(typeof listeners.get('resize'),'function');
+ listeners.get('resize')();
+ assert.equal(values.get('--hg-visible-height'),'844px');
+ window.visualViewport.height=490;
+ window.visualViewport.offsetTop=32;
+ listeners.get('resize')();
+ assert.equal(attr,true);assert.equal(values.get('--hg-visible-height'),'490px');assert.equal(values.get('--hg-visible-top'),'32px');
+ window.visualViewport.scale=1.4;listeners.get('scroll')();assert.equal(attr,false);assert.equal(values.size,0);
+ window.visualViewport.scale=1;listeners.get('resize')();assert.equal(attr,true);
+ modal=false;listeners.get('resize')();assert.equal(attr,false);assert.equal(values.size,0);
+ card.disconnectedCallback();assert.equal(listeners.size,0);
+});

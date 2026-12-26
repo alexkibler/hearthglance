@@ -29,7 +29,18 @@ class LoginRequired(Exception):
 
 
 class Unavailable(Exception):
-    pass
+    def __init__(self, message='', code=None):
+        super().__init__(message)
+        self.code = code
+
+
+# The one shared grocery list, and the only extra commands the app may send for it.
+GROCERY_LIST = 'todo.shopping_list'
+GROCERY = 'hearthglance_recipes/grocery/'
+GROCERY_WRITES = {
+    'todo/item/move': {'uid','previous_uid'},
+    GROCERY+'set': {'uid','store','department'},
+}
 
 
 def write_json(path, value):
@@ -137,7 +148,8 @@ class HomeAssistant:
                 result = json.loads(connection.recv())
                 if result.get('type') == 'result':
                     if not result.get('success'):
-                        raise Unavailable('Home Assistant rejected the request.')
+                        raise Unavailable('Home Assistant rejected the request.',
+                            (result.get('error') or {}).get('code'))
                     results[result['id']] = result.get('result')
             return [results[index] for index in range(1, len(commands)+1)]
 
@@ -206,11 +218,20 @@ class Data:
             {'entity_id':weather,'type':'daily'})['service_response'][weather]['forecast'],
             previous.get('forecast', [])) if weather else []
         if errors and not states: raise Unavailable('Home Assistant is unavailable. Your saved dashboard is unchanged.')
-        result = {'states':states,'calendars':calendars,'todos':todos,'recipes':recipes,
+        grocery = None
+        if GROCERY_LIST in self.todos:
+            try: grocery = ha.ws({'type':GROCERY+'get','entity_id':GROCERY_LIST})
+            except LoginRequired: raise
+            except Exception as error:
+                # Without the companion integration the list stays a plain list; that is not an outage.
+                if getattr(error, 'code', None) != 'unknown_command':
+                    errors.append('Grocery departments unavailable')
+                    grocery = previous.get('grocery')
+        result = {'states':states,'calendars':calendars,'todos':todos,'recipes':recipes,'grocery':grocery,
             'forecast':forecast,'errors':sorted(set(errors)),'start':start,'end':end,
             'updated':datetime.now(timezone.utc).isoformat(),'cache_id':cache_id(key)}
         result['hashes'] = {name:hashlib.sha256(json.dumps(result[name],sort_keys=True).encode()).hexdigest()
-            for name in ('states','calendars','todos','recipes','forecast')}
+            for name in ('states','calendars','todos','recipes','forecast','grocery')}
         with self.lock:
             if len(self.cache) >= 24: self.cache.pop(next(iter(self.cache)))
             self.cache[cache_key] = (time.monotonic(), result)
@@ -227,6 +248,9 @@ class Data:
         elif kind == 'todo/item/list':
             if entity not in self.todos: raise ValueError('Unknown list')
             allowed = {'type','entity_id'}
+        elif kind in GROCERY_WRITES:
+            if entity != GROCERY_LIST or entity not in self.todos: raise ValueError('Unknown list')
+            allowed = {'type','entity_id'} | GROCERY_WRITES[kind]
         else: raise ValueError('Unsupported action')
         if set(command)-allowed: raise ValueError('Unexpected action fields')
         return ha.ws(command)

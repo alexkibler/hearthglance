@@ -1,6 +1,6 @@
 // The UI consumes this small adapter instead of Home Assistant's frontend runtime.
 const DATE_ONLY=/^\d{4}-\d{2}-\d{2}$/;
-const SECTIONS={'todo/item/subscribe':'todos','hearthglance_recipes/subscribe':'recipes','weather/subscribe_forecast':'forecast','calendar/event/subscribe':'calendars'};
+const SECTIONS={'todo/item/subscribe':'todos','hearthglance_recipes/subscribe':'recipes','hearthglance_recipes/grocery/subscribe':'grocery','weather/subscribe_forecast':'forecast','calendar/event/subscribe':'calendars'};
 const eventTimes=new WeakMap();
 const toMs=v=>typeof v==='string'?Date.parse(v):+new Date(v);
 const commandRange=c=>c.type==='calendar/event/subscribe'?`${c.start}|${c.end}`:null;
@@ -48,6 +48,8 @@ export function inside(snapshot, command) {
 export function message(snapshot, command) {
   if(command.type==='todo/item/subscribe')return {items:snapshot.todos[command.entity_id]||[]};
   if(command.type==='hearthglance_recipes/subscribe')return {recipes:snapshot.recipes,total:snapshot.recipes.length};
+  // Null without the companion integration, so no department controls appear.
+  if(command.type==='hearthglance_recipes/grocery/subscribe')return {items:snapshot.grocery?.items||null,...(snapshot.grocery?.stores?{stores:snapshot.grocery.stores}:{})};
   if(command.type==='weather/subscribe_forecast')return {forecast:snapshot.forecast};
   if(command.type==='calendar/event/subscribe'){
     const start=toMs(command.start),end=toMs(command.end),list=snapshot.calendars[command.entity_id]||[],events=[];

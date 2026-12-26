@@ -22,6 +22,14 @@ function array(value, field, required = false) {
 function distinct(values, field) {
   if (new Set(values).size !== values.length) throw new Error(`Hearthglance: ${field} must be unique.`);
 }
+function storeLayout({store, departments}, i) {
+  if (store == null && departments == null) return {};
+  const label = value => typeof value === 'string' && value.trim() && value.trim().length <= 80;
+  if (!label(store) || !Array.isArray(departments) || !departments.length || !departments.every(label)) throw new Error(`Hearthglance: lists[${i}] needs both a store name and a list of departments.`);
+  const names = departments.map(d => d.trim());
+  distinct(names, `lists[${i}].departments`);
+  return {store: store.trim(), departments: names};
+}
 export function normalizeConfig(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('Hearthglance: provide a card configuration.');
   const pages = ['home', 'calendar', 'tasks', 'list', 'meals', 'recipes', 'header'];
@@ -41,7 +49,7 @@ export function normalizeConfig(raw) {
     return {entity: id, name: String(c.name || id.split('.')[1].replaceAll('_', ' ')), person, kind: c.kind, auxiliary: Boolean(c.auxiliary), google: Boolean(c.google)};
   });
   distinct(calendars.map(c => c.entity), 'calendar entities');
-  const lists = array(raw.lists, 'lists').map((l, i) => ({entity: entity(l.entity, 'todo', `lists[${i}].entity`), name: String(l.name || 'Shared list')}));
+  const lists = array(raw.lists, 'lists').map((l, i) => ({entity: entity(l.entity, 'todo', `lists[${i}].entity`), name: String(l.name || 'Shared list'), ...storeLayout(l, i)}));
   const recipes = raw.recipes?.startsWith?.('sensor.') ? entity(raw.recipes, 'sensor', 'recipes') : entity(raw.recipes, 'todo', 'recipes', true);
   distinct([...people.map(p => p.todo), ...lists.map(l => l.entity), recipes?.startsWith('todo.') ? recipes : undefined].filter(Boolean), 'to-do entities across people, lists, and recipes');
   let solar;

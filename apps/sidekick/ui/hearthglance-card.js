@@ -4,6 +4,7 @@ import {recipeMethods,recipeStyles} from './recipes.js';
 import {styles,standaloneStyles} from './styles.js';
 import {photoStyles,mountPhotos} from './photos.js';
 import {mobileStyles} from './mobile-styles.js';
+import {groceryMethods,groceryStyles} from './grocery.js';
 import {mobileMethods} from './mobile.js';
 import {richTextHTML,richTextField,richTextStyles} from './rich-text.js';
 import {mealRecipeMethods,mealRecipeStyles} from './meal-recipes.js';
@@ -43,6 +44,7 @@ class HearthglanceCard extends HTMLElement {
   this._prefs={};this._hidden=new Set();
   this._phoneMedia=window.matchMedia('(max-width:600px)');this._mobile=this._phoneMedia.matches;
   this._onPhoneResize=()=>{if(!this._native)this._setMobile(this._phoneMedia.matches);};
+  this._onVisibleViewport=()=>this._fitModalViewport();
   if(typeof ResizeObserver!=='undefined')this._resizeObserver=new ResizeObserver(entries=>{const width=entries[0]?.contentRect.width;if(this._native&&width>0)this._setMobile(width<=600);});
   this.shadowRoot.addEventListener('touchstart',e=>this._phoneTouchStart(e),{passive:true});
   this.shadowRoot.addEventListener('touchend',e=>this._phoneTouchEnd(e),{passive:true});
@@ -53,6 +55,7 @@ class HearthglanceCard extends HTMLElement {
   this.shadowRoot.addEventListener('input',e=>{this._recipeInput(e);this._mealTitleInput(e);});
   this.shadowRoot.addEventListener('mousedown',e=>{if(e.target.closest('[data-rich-command]'))e.preventDefault();});
   this.shadowRoot.addEventListener('paste',e=>{if(e.target.closest('.rich-editor')){e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));}});
+  this.shadowRoot.addEventListener('pointerdown',e=>this._groceryDragStart(e));
   this.shadowRoot.addEventListener('keydown',e=>{this._mealRecipeKey(e);if(e.defaultPrevented)return;if(e.key==='Escape'&&!this._busy)this._closeModal();});
  }
  setConfig(config){
@@ -60,7 +63,7 @@ class HearthglanceCard extends HTMLElement {
   this._stop();this._config=normalized;this._native=Boolean(normalized.page);this.toggleAttribute('data-native',this._native);this._subscriptions=pageSubscriptions(normalized);this._pages=enabledPages(normalized);this._page=normalized.page||'home';this._list=0;
   this._view=this._page==='calendar'&&!this._mobile?'month':'week';
   if(this._native&&this._page==='calendar'){const location=calendarLocation(window.location?.search||'');if(location.date)this._date=location.date;if(location.view)this._view=this._mobile&&location.view==='day'?'week':location.view;}
-  this._events={};this._eventRanges={};this._todayEvents={};this._loading=false;this._tasks={};this._serverTasks={};this._pendingToggles.clear();this._recipes=[];this._recipeReady=false;this._mealDraft=null;this._recipeQuery='';this._recipeCategory='';this._recipeFavorites=false;this._errors.clear();this._forecast=[];this._forecastCacheSource=null;this._personMapConfig=null;
+  this._events={};this._eventRanges={};this._todayEvents={};this._loading=false;this._tasks={};this._serverTasks={};this._pendingToggles.clear();this._grocery=null;this._groceryArrange=false;this._recipes=[];this._recipeReady=false;this._mealDraft=null;this._recipeQuery='';this._recipeCategory='';this._recipeFavorites=false;this._errors.clear();this._forecast=[];this._forecastCacheSource=null;this._personMapConfig=null;
   this._storageKey='hearthglance:'+normalized.storage_key;
   try{const prefs=JSON.parse(localStorage.getItem(this._storageKey)||'{}');this._prefs=prefs&&typeof prefs==='object'&&!Array.isArray(prefs)?prefs:{};}catch{this._prefs={};}
   this._hidden=new Set(Array.isArray(this._prefs.hidden)?this._prefs.hidden.filter(id=>typeof id==='string'):[]);
@@ -80,8 +83,8 @@ class HearthglanceCard extends HTMLElement {
  }
  getCardSize(){return 12;}
  getGridOptions(){return {columns:'full',rows:'auto'};}
- connectedCallback(){this._active=true;this._phoneMedia.addEventListener('change',this._onPhoneResize);this._resizeObserver?.observe(this);if(this._config){this._renderShell();this._start();}}
- disconnectedCallback(){this._active=false;this._phoneMedia.removeEventListener('change',this._onPhoneResize);this._resizeObserver?.disconnect();this._stop();}
+ connectedCallback(){this._active=true;this._phoneMedia.addEventListener('change',this._onPhoneResize);this._resizeObserver?.observe(this);window.visualViewport?.addEventListener('resize',this._onVisibleViewport);window.visualViewport?.addEventListener('scroll',this._onVisibleViewport);if(this._config){this._renderShell();this._start();}}
+ disconnectedCallback(){this._active=false;this._phoneMedia.removeEventListener('change',this._onPhoneResize);this._resizeObserver?.disconnect();window.visualViewport?.removeEventListener('resize',this._onVisibleViewport);window.visualViewport?.removeEventListener('scroll',this._onVisibleViewport);this._stop();}
  _setMobile(mobile){if(this._mobile===mobile)return;if(this.shadowRoot.querySelector('#modal-root'))this._closeModal();this._mobile=mobile;if(mobile&&this._view==='day')this._view='week';this._renderShell();this._loadCalendars();}
  _scheduleRender(){
   if(this._renderScheduled)return;
@@ -112,6 +115,7 @@ class HearthglanceCard extends HTMLElement {
   });
  }
  _stop(){
+  this._groceryDragEnd?.(false);
   this._started=false;this._cancelRender();this._pendingToggles.clear();clearInterval(this._clockTimer);clearTimeout(this._toastTimer);this._generation++;this._sessionGeneration=(this._sessionGeneration||0)+1;
   for(const unsub of [...this._unsubs,...this._calendarUnsubs])Promise.resolve().then(unsub).catch(()=>{});
   this._unsubs=[];this._calendarUnsubs=[];
@@ -127,6 +131,7 @@ class HearthglanceCard extends HTMLElement {
     if(!this._started||session!==this._sessionGeneration){unsub();return;}this._unsubs.push(unsub);
    }catch(error){if(session!==this._sessionGeneration)return;this._errors.set(entity,'A task list is unavailable. Try Refresh.');}
   }
+  if(this._pages.includes('list')&&entities.includes('todo.shopping_list'))void this._startGrocery(session);
   if(this._subscriptions.recipes)await this._startRecipes(session);
   if(session!==this._sessionGeneration)return;
   if(this._subscriptions.weather&&this._config.weather)try{
@@ -183,13 +188,13 @@ class HearthglanceCard extends HTMLElement {
  _renderShell(){
   if(!this._config)return;
   if(this._native){this._renderNativeShell();return;}
-  this.shadowRoot.innerHTML=`<style>${styles}${mobileStyles}${solarStyles}${recipeStyles}${mealRecipeStyles}${richTextStyles}${standaloneStyles}${photoStyles}</style><div class="app ${this._mobile?'phone':''} ${this._prefs.dark?'theme-dark':''}"><nav class="rail" aria-label="Dashboard navigation"><a class="brand ha-home" href="./" title="Hearthglance home" aria-label="Hearthglance home">${icon('ha')}</a>${[['home','Family'],['calendar','Calendar'],['tasks','Chores'],['list','Lists'],['meals','Dinners'],['recipes','Recipes'],['photos','Photos']].filter(([id])=>this._pages.includes(id)).map(([id,label])=>button(`${icon(id)}<span>${label}</span>`,'page','nav',`data-page="${id}" aria-label="${label}"`)).join('')}<div class="rail-bottom">${button(icon('settings'),'settings','icon-btn','aria-label="Dashboard settings"')}</div></nav><div class="body"><header class="topbar"><div class="clock"><div class="clock-time"></div><div class="clock-date"></div></div><div class="weather"></div><div class="connection" role="status"><span class="dot"></span><span class="connection-label">Connected to home</span></div></header><main class="main"></main></div></div><div id="modal-root" class="${this._mobile?'phone-ui':''} ${this._prefs.dark?'theme-dark':''}"></div><div id="toast-root" aria-live="polite"></div>`;
+  this.shadowRoot.innerHTML=`<style>${styles}${groceryStyles}${mobileStyles}${solarStyles}${recipeStyles}${mealRecipeStyles}${richTextStyles}${standaloneStyles}${photoStyles}</style><div class="app ${this._mobile?'phone':''} ${this._prefs.dark?'theme-dark':''}"><nav class="rail" aria-label="Dashboard navigation"><a class="brand ha-home" href="./" title="Hearthglance home" aria-label="Hearthglance home">${icon('ha')}</a>${[['home','Family'],['calendar','Calendar'],['tasks','Chores'],['list','Lists'],['meals','Dinners'],['recipes','Recipes'],['photos','Photos']].filter(([id])=>this._pages.includes(id)).map(([id,label])=>button(`${icon(id)}<span>${label}</span>`,'page','nav',`data-page="${id}" aria-label="${label}"`)).join('')}<div class="rail-bottom">${button(icon('settings'),'settings','icon-btn','aria-label="Dashboard settings"')}</div></nav><div class="body"><header class="topbar"><div class="clock"><div class="clock-time"></div><div class="clock-date"></div></div><div class="weather"></div><div class="connection" role="status"><span class="dot"></span><span class="connection-label">Connected to home</span></div></header><main class="main"></main></div></div><div id="modal-root" class="${this._mobile?'phone-ui':''} ${this._prefs.dark?'theme-dark':''}"></div><div id="toast-root" aria-live="polite"></div>`;
   const main=this.shadowRoot.querySelector('.main');if(main)main._lastHTML=undefined;
   this._updateClock();this._renderMain();
  }
  _renderNativeShell(){
   const header=this._page==='header';
-  this.shadowRoot.innerHTML=`<style>${styles}${mobileStyles}${solarStyles}${recipeStyles}${mealRecipeStyles}${richTextStyles}${nativeStyles}</style><div class="app native ${this._mobile?'phone':''}"><div class="body">${header?'<header class="topbar"><div class="clock"><div class="clock-time"></div><div class="clock-date"></div></div><div class="weather"></div><div class="connection" role="status"><span class="dot"></span><span class="connection-label">Connected to home</span></div></header>':'<main class="main"></main>'}</div></div><div id="modal-root" class="${this._mobile?'phone-ui':''}"></div><div id="toast-root" aria-live="polite"></div>`;
+  this.shadowRoot.innerHTML=`<style>${styles}${groceryStyles}${mobileStyles}${solarStyles}${recipeStyles}${mealRecipeStyles}${richTextStyles}${nativeStyles}</style><div class="app native ${this._mobile?'phone':''}"><div class="body">${header?'<header class="topbar"><div class="clock"><div class="clock-time"></div><div class="clock-date"></div></div><div class="weather"></div><div class="connection" role="status"><span class="dot"></span><span class="connection-label">Connected to home</span></div></header>':'<main class="main"></main>'}</div></div><div id="modal-root" class="${this._mobile?'phone-ui':''}"></div><div id="toast-root" aria-live="polite"></div>`;
   const main=this.shadowRoot.querySelector('.main');if(main)main._lastHTML=undefined;
   this._syncNativeTheme();this._updateClock();this._renderMain();
  }
@@ -273,6 +278,8 @@ class HearthglanceCard extends HTMLElement {
  _renderMain(){
   this._cancelRender();
   const main=this.shadowRoot.querySelector('.main');if(!main||!this._config)return;
+  // A redraw would end a drag in progress; it redraws when the item is dropped.
+  if(this._groceryDrag){this._groceryDrag.stale=true;return;}
   this._eventIndex=[];main.dataset.page=this._page;
   if(this._mobile){this._renderMobileMain();return;}
   for(const nav of this.shadowRoot.querySelectorAll('.nav')){const active=nav.dataset.page===this._page;nav.classList.toggle('active',active);nav.setAttribute('aria-current',active?'page':'false');}
@@ -280,10 +287,11 @@ class HearthglanceCard extends HTMLElement {
   const [eyebrow,title,subtitle]=titles[this._page];
   const html=`${this._native?'':`<div class="page-head"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><div class="subtitle">${subtitle}</div></div>${this._pageActions()}</div>`}${this._errors.size?`<div class="error-banner" role="alert"><span>${esc([...new Set(this._errors.values())].join(' '))}</span>${button('Retry','refresh','text-link')}</div>`:''}${this._page==='home'||this._page==='calendar'?this._calendarPage():this._page==='tasks'?this._choresPage():this._page==='list'?this._listsPage():this._page==='recipes'?this._phoneRecipes():this._page==='photos'?'<div data-photos-slot></div>':this._mealsPage()}`;
   if(main._lastHTML!==html){
-   const scroll=main.scrollTop;
+   const scroll=main.scrollTop,listScroll=main.querySelector('.list-items')?.scrollTop;
    main.innerHTML=html;main._lastHTML=html;
    mountPhotos(this,main);
    main.scrollTop=scroll;
+   if(listScroll){const list=main.querySelector('.list-items');if(list)list.scrollTop=listScroll;}
   }
  }
  _mountPhotos(main){mountPhotos(this,main);}
@@ -368,7 +376,7 @@ class HearthglanceCard extends HTMLElement {
    return `<section class="panel" style="${personStyle(p)}"><div class="person-head"><span class="avatar">${esc(p.initial)}</span><div><h2>${esc(p.name)}</h2><small>${todayDone.length} of ${totalToday} done today</small></div></div><div class="progress"><span style="width:${totalToday?100*todayDone.length/totalToday:0}%"></span></div>${this._taskRows(p.todo,todayPending)}${this._taskRows(p.todo,todayDone)}${!totalToday?'<div class="empty">Nothing due today.</div>':''}${upcoming.length?`<div class="completed-label">Coming up</div>${this._taskRows(p.todo,upcoming)}`:''}${earlierDone.length?`<details><summary class="completed-label">Completed earlier</summary>${this._taskRows(p.todo,earlierDone)}</details>`:''}${button('+ Add a chore','add-task','text-link',`data-person="${p.id}"`)}</section>`;
   }).join('')}</div>`;
  }
- _listsPage(){const list=this._config.lists[this._list],items=this._tasks[list.entity]||[],pending=items.filter(i=>i.status!=='completed'),done=items.filter(i=>i.status==='completed');return `<div class="lists-layout"><nav class="list-nav" aria-label="Shared lists">${this._config.lists.map((l,i)=>button(`${icon('list')}<span>${esc(l.name)}</span><small>${(this._tasks[l.entity]||[]).filter(x=>x.status!=='completed').length}</small>`,'select-list',`list-tab ${i===this._list?'active':''}`,`data-list="${i}"`)).join('')}</nav><section class="panel list-items"><div class="panel-head"><h2>${esc(list.name)}</h2><span class="count">${pending.length} remaining</span>${(this._native||this._standalone)?this._pageActions():''}</div>${this._taskRows(list.entity,pending)||'<div class="empty">All clear. Add something to get started.</div>'}${button('+ Add an item','add-list-item','text-link')}${done.length?`<div class="completed-label">Completed (${done.length})</div>${this._taskRows(list.entity,done)}`:''}</section></div>`;}
+ _listsPage(){const list=this._config.lists[this._list],items=this._tasks[list.entity]||[],pending=items.filter(i=>i.status!=='completed'),done=items.filter(i=>i.status==='completed');return `<div class="lists-layout"><nav class="list-nav" aria-label="Shared lists">${this._config.lists.map((l,i)=>button(`${icon('list')}<span>${esc(l.name)}</span><small>${(this._tasks[l.entity]||[]).filter(x=>x.status!=='completed').length}</small>`,'select-list',`list-tab ${i===this._list?'active':''}`,`data-list="${i}"`)).join('')}</nav><section class="panel list-items"><div class="panel-head"><h2>${esc(list.name)}</h2><span class="count">${pending.length} remaining</span>${(this._native||this._standalone)?this._pageActions():''}</div>${this._groceryControls(list)}${this._groceryRows(list,pending,rows=>this._taskRows(list.entity,rows))||'<div class="empty">All clear. Add something to get started.</div>'}${button('+ Add an item','add-list-item','text-link')}${done.length?`<div class="completed-label">Completed (${done.length})</div>${this._taskRows(list.entity,done)}`:''}</section></div>`;}
  _mealsPage(){
   const range=rangeFor('week',this._date),events=Object.values(this._events).flat().filter(e=>e.calendar.kind==='meals'),buckets=eventsByDay(events,range.days),now=new Date(),todayKey=dateKey(now);
   const recipes=this._recipeItems();
@@ -415,6 +423,7 @@ class HearthglanceCard extends HTMLElement {
   if(a==='add-task'){this._taskForm({person:el.dataset.person});return;}
   if(a==='toggle-task'){await this._toggleTask(el.dataset.entity,el.dataset.uid,el);return;}
   if(a==='edit-task'){this._taskForm({entity:el.dataset.entity,item:this._tasks[el.dataset.entity]?.find(i=>i.uid===el.dataset.uid)});return;}
+  if(a.startsWith('grocery-')){await this._groceryClick(a,el);return;}
   if(a==='select-list'){this._list=Number(el.dataset.list);this._renderMain();return;}
   if(a==='add-list-item'||a==='quick-grocery'){this._taskForm({entity:this._config.lists[a==='quick-grocery'?0:this._list].entity});return;}
   if(a==='delete-task'){this._confirmDelete('task',this._editingTask);return;}
@@ -441,15 +450,30 @@ class HearthglanceCard extends HTMLElement {
   if(input.dataset.pref){this._prefs[input.dataset.pref]=input.checked;this._savePrefs();this.shadowRoot.querySelector('.app').classList.toggle('theme-dark',Boolean(this._prefs.dark));this.shadowRoot.querySelector('#modal-root').classList.toggle('theme-dark',Boolean(this._prefs.dark));this._renderMain();}
   if(input.dataset.calendar){this._hidden.has(input.dataset.calendar)?this._hidden.delete(input.dataset.calendar):this._hidden.add(input.dataset.calendar);this._savePrefs();this._renderMain();}
  }
+ // iOS keyboards resize the visual viewport, not the CSS layout viewport.
+ _fitModalViewport(){
+  const root=this.shadowRoot.querySelector('#modal-root'),viewport=window.visualViewport;
+  if(!root?.style)return;
+  const fit=this._mobile&&root.querySelector('.modal')&&viewport&&Math.abs(viewport.scale-1)<0.01&&viewport.height>0;
+  root.toggleAttribute('data-visible-viewport',Boolean(fit));
+  if(fit){
+   root.style.setProperty('--hg-visible-top',Math.max(0,viewport.offsetTop)+'px');
+   root.style.setProperty('--hg-visible-height',viewport.height+'px');
+  }else{
+   root.style.removeProperty('--hg-visible-top');
+   root.style.removeProperty('--hg-visible-height');
+  }
+ }
  _openModal(title,content,wide=false){
   if(this._focusTrap)this.shadowRoot.removeEventListener('keydown',this._focusTrap);
   this.shadowRoot.querySelector('#modal-root').innerHTML=`<div class="modal-backdrop"><section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-head"><h2>${esc(title)}</h2>${button(icon('close'),'close-modal','icon-btn small','aria-label="Close dialog"')}</div>${content}</section></div>`;
+  this._fitModalViewport();
   this._previousFocus=this.shadowRoot.activeElement;
   (this.shadowRoot.querySelector('.modal input:not([type=checkbox])')||this.shadowRoot.querySelector('.modal button'))?.focus({preventScroll:true});
   this._focusTrap=e=>{if(e.key!=='Tab')return;const nodes=[...this.shadowRoot.querySelectorAll('.modal button:not(:disabled),.modal a[href],.modal input:not(:disabled),.modal select:not(:disabled),.modal textarea:not(:disabled)')];const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&this.shadowRoot.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&this.shadowRoot.activeElement===last){e.preventDefault();first.focus();}};
   this.shadowRoot.addEventListener('keydown',this._focusTrap);
  }
- _closeModal(){if(this._mealDraft){this._resumeMeal();return;}this.shadowRoot.querySelector('#modal-root').innerHTML='';this.shadowRoot.removeEventListener('keydown',this._focusTrap);this._previousFocus?.focus?.({preventScroll:true});}
+ _closeModal(){if(this._mealDraft){this._resumeMeal();return;}this.shadowRoot.querySelector('#modal-root').innerHTML='';this._fitModalViewport();this.shadowRoot.removeEventListener('keydown',this._focusTrap);this._previousFocus?.focus?.({preventScroll:true});}
  _field(label,name,value='',type='text',extra=''){return `<label class="field ${extra}">${esc(label)}<input type="${type}" name="${name}" value="${esc(value)}" ${name==='title'?'required maxlength="200"':(type==='date'||type==='time')?'required':''}></label>`;}
  _options(options,value){return options.map(([v,label])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(label)}</option>`).join('');}
  _formFooter(label='Save',removeAction=''){return `<div class="form-error" role="alert" hidden></div><div class="modal-foot">${removeAction?button('Delete',removeAction,'btn danger'):''}${button('Cancel','close-modal','btn')}<button class="btn primary" type="submit">${label}</button></div>`;}
@@ -486,7 +510,7 @@ class HearthglanceCard extends HTMLElement {
  _taskForm({person,entity,item}={}){
   const chores=!entity||this._config.people.some(p=>p.todo===entity);const owner=this._config.people.find(p=>entity&&p.todo===entity)||this._config.people.find(p=>p.id===person&&p.todo)||this._config.people.find(p=>p.todo);
   entity=entity||owner?.todo;if(!entity)return;this._editingTask={entity,item};const meta=item?taskMeta(item):{};
-  this._openModal(item?(chores?'Edit chore':'Edit item'):(chores?'Add a chore':'Add to list'),`<form data-form="task"><div class="form-grid">${this._field(chores?'What needs doing?':'Item','title',item?.summary||'','text','full')}${chores?`<label class="field full">Assigned to<select name="person" ${item?'disabled':''}>${this._options(this._config.people.filter(p=>p.todo).map(p=>[p.id,p.name]),owner.id)}</select></label><label class="field">Repeat<select name="repeat">${this._options(Object.entries(repeatLabels),meta.repeat||'none')}</select></label>${this._field('Due date','due',item?.due?String(item.due).slice(0,10):dateKey(new Date()),'date')}`:''}</div>${this._formFooter(item?'Save changes':'Add',item?'delete-task':'')}</form>`);
+  this._openModal(item?(chores?'Edit chore':'Edit item'):(chores?'Add a chore':'Add to list'),`<form data-form="task"><div class="form-grid">${this._field(chores?'What needs doing?':'Item','title',item?.summary||'','text','full')}${chores?`<label class="field full">Assigned to<select name="person" ${item?'disabled':''}>${this._options(this._config.people.filter(p=>p.todo).map(p=>[p.id,p.name]),owner.id)}</select></label><label class="field">Repeat<select name="repeat">${this._options(Object.entries(repeatLabels),meta.repeat||'none')}</select></label>${this._field('Due date','due',item?.due?String(item.due).slice(0,10):dateKey(new Date()),'date')}`:''}${this._groceryFields(entity,item)}</div>${this._formFooter(item?'Save changes':'Add',item?'delete-task':'')}</form>`);
  }
  _confirmDelete(kind,value){this._deleteTarget={kind,value};this._openModal('Delete '+(kind==='event'?'event':kind==='recipe'?'recipe':'item')+'?',`<form data-form="delete"><p>Delete <strong>${esc(kind==='event'?value.title:value.item.summary)}</strong>? This removes it from Home Assistant and its connected source, if any. This cannot be undone.</p>${this._formFooter('Delete')}</form>`);}
  _settings(){this._openModal('Make it yours',`<div class="settings-options">${this._native?'':'<label class="settings-row">Dark appearance<input type="checkbox" data-pref="dark" '+(this._prefs.dark?'checked':'')+'></label>'}<label class="settings-row">Dinners on calendar<input type="checkbox" data-pref="showMeals" ${this._prefs.showMeals!==false?'checked':''}></label><div class="eyebrow" style="margin-top:12px">Other calendars</div>${this._config.calendars.filter(c=>c.auxiliary).map(c=>`<label class="settings-row">${esc(c.name)}<input type="checkbox" data-calendar="${c.entity}" ${!this._hidden.has(c.entity)?'checked':''}></label>`).join('')}<p class="section-note">Calendar filters and appearance are saved on this display. Your events, lists, recipes, and chores are stored in Home Assistant.</p><a class="btn" href="/config">Home Assistant settings</a></div>`);}
@@ -546,6 +570,7 @@ class HearthglanceCard extends HTMLElement {
     const payload=item?{item:item.uid,rename:get('title')}:{item:get('title')};
     if(form.querySelector('[name=repeat]')){payload.description=JSON.stringify({hearthglance:{...taskMeta(item||{}),repeat:get('repeat')}});if(get('due'))payload.due_date=get('due');}
     await this._hass.callService('todo',item?'update_item':'add_item',payload,{entity_id:entity});
+    if(item)await this._saveGrocery(get);
    }else if(kind==='recipe'){
     const recipe=await this._saveRecipe(get,data);if(this._mealDraft){this._resumeMeal(recipe);this._toast('Recipe saved. Review the dinner, then add it to the plan.');return;}
    }else if(kind==='delete'){
@@ -562,6 +587,7 @@ class HearthglanceCard extends HTMLElement {
 }
 Object.assign(HearthglanceCard.prototype,mealRecipeMethods({button}));
 Object.assign(HearthglanceCard.prototype,recipeMethods({icon,button}));
+Object.assign(HearthglanceCard.prototype,groceryMethods({button}));
 HearthglanceCard.prototype._startRecipes=async function(session){
  if(!this._nativeRecipes())return;
  try{

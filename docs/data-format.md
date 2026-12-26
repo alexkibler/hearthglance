@@ -12,6 +12,35 @@ A profile's Local To-do item uses normal `summary`, `uid`, `status`, and `due` f
 
 Repeat values are `none`, `daily`, `weekdays`, or `weekly`. Completion toggles stamp a device-local date (or null when reopened). The optional blueprint reads the repeat value and due date. Do not share a profile list with the recipe entity or another profile.
 
+## Grocery departments and order
+
+The Groceries screen keeps using the native `todo.shopping_list`. Two additions are optional.
+
+Configure one store on that list, in the card YAML or the standalone app's `config.json`:
+
+```yaml
+lists:
+  - name: Groceries
+    entity: todo.shopping_list
+    store: Neighborhood grocery
+    departments: [Produce, Bread, Dairy, Pantry]
+```
+
+With the Hearthglance companion integration installed, **Edit item** then offers
+optional **Store** and **Department** fields, and the list offers two views:
+
+- **Manual** shows the list's own order. **Arrange** reorders it (drag, or the
+  arrows) with Home Assistant's `todo/item/move`, so every device and HA's own
+  to-do card see the same order.
+- **By department** groups the unchecked items in the configured department
+  order, with unassigned items last. It only changes the display.
+
+The view choice is saved per device. Store and department are kept in private
+Home Assistant storage keyed by item ID; titles, order and checkmarks stay in
+the list itself. A department that is renamed or removed in the configuration
+shows its items as unassigned until they are edited. Without the companion
+integration the list has no departments, and Arrange still works.
+
 ## Meals
 
 Use a separate Local Calendar configured with `kind: meals`. An event's summary is the meal name; its description stores:
