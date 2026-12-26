@@ -1,7 +1,7 @@
 import './ui/hearthglance-card.js';
 import {Bridge,snapshotRange} from './bridge.js';
 import {PWA} from './pwa.js';
-import {OfflineStore} from './offline-store.js';
+import {OfflineStore,OfflineSaver} from './offline-store.js';
 import {PhotoLibrary} from './ui/photos.js';
 import {SlideshowOverlay} from './slideshow-overlay.js';
 import {IDLE_CHOICES} from './ui/idle.js';
@@ -14,35 +14,46 @@ const embedded=window.self!==window.top;
 // One slideshow overlay per page; each signed-in dashboard attaches its photo library to it.
 const slideshow=new SlideshowOverlay({root:document.querySelector('#slideshow'),search:location.search,base:location.href});
 document.documentElement.classList.toggle('embedded',embedded);
-async function save(snapshot){
-  offlineSaved=await offline.write({config:session.config,snapshot});offlineSaveFailed=!offlineSaved;syncPwaControls();
-}
-async function forgetOffline(){accountEpoch++;offlineSaved=false;await offline.clear();await pwa.clearPrivate();}
-function showLogin(){accountEpoch++;slideshow.detach();root.replaceChildren();login.hidden=false;status.hidden=true;clearTimeout(poll);if(card)card._stop();syncPwaControls();}
+const saver=new OfflineSaver({store:offline,onResult:ok=>{
+  const changed=offlineSaveFailed!==!ok;
+  offlineSaved=ok;offlineSaveFailed=!ok;syncPwaControls();
+  if(changed&&bridge&&card)freshness(bridge.connected,bridge.snapshot);
+}});
+function save(snapshot){saver.schedule({config:session.config,snapshot});}
+async function forgetOffline(){accountEpoch++;saver.cancel();offlineSaved=false;offlineSaveFailed=false;await offline.clear();await pwa.clearPrivate();}
+function showLogin(){accountEpoch++;saver.cancel();slideshow.detach();root.replaceChildren();login.hidden=false;status.hidden=true;clearTimeout(poll);if(card)card._stop();syncPwaControls();}
 async function request(path,options={}) {
   const response=await fetch('./'+path,{credentials:'same-origin',...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});
   const data=await response.json();
   if(!response.ok){const error=new Error(data.error||'Request failed');error.status=response.status;if(response.status===401){await forgetOffline();showLogin();}throw error;}
   return data;
 }
-function freshness(connected,snapshot) {
-  status.hidden=false;
+function freshness(connected,snapshot,refreshing=false) {
   const updated=new Date(snapshot.updated).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
-  const text=(connected?'Updated ':'Offline · Saved ')+updated+(snapshot.errors.length?' · Some sources unavailable':'')+(offlineSaveFailed?' · Offline save unavailable':'');
-  status.textContent=text;
-  status.classList.toggle('offline',!connected);
-  card._freshness={text,offline:!connected};
+  const text=(refreshing?'Updating… · Saved ':connected?'Updated ':'Offline · Saved ')+updated+(snapshot.errors?.length?' · Some sources unavailable':'')+(offlineSaveFailed?' · Offline save unavailable':'');
+  const offline=!connected;
+  if(status.hidden)status.hidden=false;
+  if(card._freshness?.text===text&&card._freshness?.offline===offline&&status.textContent===text&&status.classList.contains('offline')===offline)return;
+  if(status.textContent!==text)status.textContent=text;
+  if(status.classList.contains('offline')!==offline)status.classList.toggle('offline',offline);
+  card._freshness={text,offline};
   const phoneStatus=card.shadowRoot.querySelector('.phone-freshness');
-  if(phoneStatus){phoneStatus.textContent=text;phoneStatus.classList.toggle('offline',!connected);}
+  if(phoneStatus){
+    if(phoneStatus.textContent!==text)phoneStatus.textContent=text;
+    if(phoneStatus.classList.contains('offline')!==offline)phoneStatus.classList.toggle('offline',offline);
+  }
 }
 function setHass(){
   card.hass={connected:bridge.connected,states:bridge.states,connection:bridge.connection,
     callWS:command=>bridge.callWS(command),callApi:(...args)=>bridge.callApi(...args),callService:(...args)=>bridge.callService(...args)};
 }
-function mount(config,snapshot,online=true) {
+function mount(config,snapshot,online=true,{saved=null,refreshRange=null}={}) {
   session=session||{config};
+  saver.cancel();
+  if(saved)saver.seed({config:saved.config,snapshot:saved.snapshot},Date.parse(saved.snapshot.updated));
   const epoch=++accountEpoch,active=()=>accountEpoch===epoch;
   bridge=new Bridge({snapshot,request,save:snapshot=>{if(active())save(snapshot);},status:(...args)=>{if(active())freshness(...args);},updated:()=>{if(active())setHass();},csrf:session.csrf});bridge.connected=online;
+  if(refreshRange)bridge.refresh(false,refreshRange).catch(()=>{});
   card=document.createElement('hearthglance-card');card._standalone=true;
   // Standalone page routing, not HA's router. Use the same UI in an iframe.
   card.setConfig({...config,routes:undefined,page:undefined,type:'custom:hearthglance-card'});
@@ -119,18 +130,19 @@ function mount(config,snapshot,online=true) {
     // The slideshow is an action, not a page: it plays over the current view and a tap returns to it.
     if(this._photoLibrary)this.shadowRoot.querySelector('.rail .nav[data-page="photos"]')?.insertAdjacentHTML('afterend','<button type="button" class="nav" data-action="slideshow" aria-label="Slideshow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4ZM10 9v6l5-3Z"/></svg><span>Slideshow</span></button>');};
   card._renderShell();root.replaceChildren(card);login.hidden=true;
-  setHass();freshness(online,snapshot);
+  setHass();freshness(online,snapshot,Boolean(refreshRange));
   slideshow.ready();
-  if(online)save(snapshot);
+  if(online&&!saved)save(snapshot);
   function schedule(){clearTimeout(poll);poll=setTimeout(async()=>{if(!document.hidden){try{await bridge.refresh();}catch(error){if(error.status===401)return;}}schedule();},60000);}
   schedule();
 }
 async function start(){
-  let saved=await offline.read();offlineSaved=Boolean(saved);
+  let saved=await offline.read();offlineSaved=Boolean(saved);offlineSaveFailed=false;
   try {
     session=await request('api/session');
-    if(saved?.snapshot.cache_id&&saved.snapshot.cache_id!==session.cache_id){await forgetOffline();saved=null;}
+    if(saved?.snapshot?.cache_id&&saved.snapshot.cache_id!==session.cache_id){await forgetOffline();saved=null;}
     const range=snapshotRange();
+    if(saved?.snapshot?.cache_id&&saved.snapshot.cache_id===session.cache_id){mount(session.config,saved.snapshot,true,{saved,refreshRange:range});return;}
     let snapshot;
     try{snapshot=await request('api/snapshot?'+new URLSearchParams(range));}
     catch(error){if(error.status===401||!saved)throw error;mount(session.config,saved.snapshot,false);return;}
@@ -140,9 +152,9 @@ async function start(){
     showLogin();if(error.status!==401)document.querySelector('#login-error').textContent='The server is unavailable. Try again when connected.';
   }
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&bridge&&session?.csrf)bridge.refresh().catch(()=>{});});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saver.flush();else if(bridge&&session?.csrf)bridge.refresh().catch(()=>{});});
 window.addEventListener('online',()=>{if(bridge&&session?.csrf)bridge.refresh().catch(()=>{});else start();});
-window.addEventListener('pagehide',()=>clearTimeout(poll));
+window.addEventListener('pagehide',()=>{clearTimeout(poll);saver.flush();});
 function syncPwaControls(){
  const installButton=document.querySelector('#install-login');
  installButton.hidden=pwa.isInstalled&&!pwa.embedded;installButton.textContent=pwa.label();
