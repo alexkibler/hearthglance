@@ -436,11 +436,16 @@ class Handler(BaseHTTPRequestHandler):
             self.redirect(url,self.set_cookie('hg_oauth',state,600));return
         if path == '/auth/callback':
             state = query.get('state','')
-            with self.app.sessions.lock: pending = self.app.sessions.pending.pop(state,None)
-            if not state or not hmac.compare_digest(state,self.cookie('hg_oauth')) or not pending or pending[0]<time.time():
-                raise ValueError('Invalid sign-in state')
-            tokens = self.app.sessions.token_request({'grant_type':'authorization_code',
-                'code':query.get('code',''),'code_verifier':pending[1]})
+            with self.app.sessions.lock:
+                pending = self.app.sessions.pending.get(state)
+                if not state or not hmac.compare_digest(state,self.cookie('hg_oauth')) or not pending or pending[0]<time.time():
+                    self.redirect(self.app.public);return
+                self.app.sessions.pending.pop(state)
+            try:
+                tokens = self.app.sessions.token_request({'grant_type':'authorization_code',
+                    'code':query.get('code',''),'code_verifier':pending[1]})
+            except LoginRequired:
+                self.redirect(self.app.public);return
             sid = self.app.sessions.create(tokens)
             self.redirect(pending[2],self.set_cookie('hg_session',sid,30*86400));return
         if path == '/api/recipes/preview-image':
@@ -571,6 +576,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             path = urllib.parse.urlsplit(self.path).path
+            if path == self.app.prefix+'/auth/qr':
+                if (self.headers.get('Origin') != self.app.origin or self.headers.get('Sec-Fetch-Site') == 'cross-site'
+                        or self.headers.get_content_type() != 'application/json'):
+                    self.send_json({'error':'Unexpected sign-in origin.'},403);return
+                body = self.read_json(limit=8192)
+                refresh = body.get('refresh_token')
+                if set(body) != {'refresh_token'} or not isinstance(refresh,str) or not 1 <= len(refresh) <= 4096:
+                    raise ValueError('Invalid sign-in token')
+                tokens = self.app.sessions.token_request({'grant_type':'refresh_token','refresh_token':refresh})
+                # HA validates the refresh token is for this exact client_id.
+                tokens['refresh_token'] = refresh
+                sid = self.app.sessions.create(tokens)
+                self.respond_headers(200,'application/json',2,{'Set-Cookie':self.set_cookie('hg_session',sid,30*86400)})
+                self.wfile.write(b'{}');return
             if path == self.app.prefix+'/api/recipes/import':
                 self.import_recipe(self.read_json(limit=32*1024));return
             guarded = self.write_guard()

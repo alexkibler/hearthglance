@@ -151,8 +151,26 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(query['code_challenge_method'],['S256'])
         state=query['state'][0]
         with patch.object(self.app.sessions,'token_request',return_value={'access_token':'new','refresh_token':'refresh','expires_in':3600}):
-            self.assertEqual(self.request('auth/callback?code=test&state='+state,auth=False)[0],400)
-        self.assertEqual(self.request('auth/callback?code=test&state=wrong',auth=False)[0],400)
+            self.assertEqual(self.request('auth/callback?code=test&state='+state,auth=False)[0],303)
+        self.assertEqual(self.request('auth/callback?code=test&state=wrong',auth=False)[0],303)
+    def test_phone_login_validates_refresh_and_uses_independent_cookie(self):
+        body={'refresh_token':'synthetic-refresh'}
+        with patch.object(self.app.sessions,'token_request',return_value={'access_token':'new','expires_in':1800}) as token:
+            self.assertEqual(self.request('auth/qr','POST',body,auth=False,headers={'Origin':'https://evil.test'})[0],403)
+            self.assertEqual(self.request('auth/qr','POST',body,auth=False,headers={'Origin':''})[0],403)
+            self.assertEqual(self.request('auth/qr','POST',{'refresh_token':'x','extra':True},auth=False)[0],400)
+            token.assert_not_called()
+            status,headers,response=self.request('auth/qr','POST',body,auth=False)
+            self.assertEqual(status,200);self.assertEqual(response,b'{}')
+            token.assert_called_once_with({'grant_type':'refresh_token','refresh_token':'synthetic-refresh'})
+            self.assertIn('HttpOnly',headers['Set-Cookie']);self.assertIn('Secure',headers['Set-Cookie'])
+            cookie=headers['Set-Cookie'].split(';')[0]
+            status,_,response=self.request('api/session',auth=False,headers={'Cookie':cookie})
+            self.assertEqual(status,200);self.assertNotIn(b'synthetic-refresh',response)
+            self.assertNotEqual(cookie,'hg_session='+self.sid)
+        with patch.object(self.app.sessions,'token_request',side_effect=app.LoginRequired):
+            self.assertEqual(self.request('auth/qr','POST',body,auth=False)[0],401)
+
     def test_oauth_success_and_logout_revoke_only_the_app_session(self):
         _,headers,_=self.request('auth/login',auth=False)
         state=parse_qs(urlsplit(headers['Location']).query)['state'][0]
