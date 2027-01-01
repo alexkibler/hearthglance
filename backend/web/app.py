@@ -417,6 +417,11 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path[len(self.app.prefix):]
         query = {k:v[-1] for k,v in urllib.parse.parse_qs(parsed.query).items()}
         if path == '/auth/login':
+            # The inputless ZC002 frame may be running a cached PWA shell. Its old login
+            # button must still reach phone approval without relying on browser JavaScript.
+            if (re.search(r'\bZC002\b', self.headers.get('User-Agent',''), re.I)
+                    and query.get('password') != '1' and not query.get('next')):
+                self.redirect(self.app.ha_public+'/qr_login/start?app=hearthglance&channel=qr');return
             state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
             import base64
             challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
