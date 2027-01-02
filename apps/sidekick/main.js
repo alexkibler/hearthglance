@@ -21,7 +21,7 @@ const saver=new OfflineSaver({store:offline,onResult:ok=>{
 }});
 function save(snapshot){saver.schedule({config:session.config,snapshot});}
 async function forgetOffline(){accountEpoch++;saver.cancel();offlineSaved=false;offlineSaveFailed=false;await offline.clear();await pwa.clearPrivate();}
-function showLogin(){accountEpoch++;saver.cancel();slideshow.detach();root.replaceChildren();login.hidden=false;status.hidden=true;clearTimeout(poll);if(card)card._stop();syncPwaControls();}
+function showLogin(){accountEpoch++;saver.cancel();slideshow.detach();root.replaceChildren();login.hidden=false;status.hidden=true;clearTimeout(poll);if(card)card._stop();syncPwaControls();const frame=document.querySelector('#qr-login-frame');if(/ZC002|Android 6\.0\.1/i.test(navigator.userAgent)){location.replace('/qr_login/start?app=hearthglance&channel=qr');return;}if(frame&&!frame.getAttribute('src')){frame.src='/qr_login/start?app=hearthglance&channel=qr';frame.hidden=false;}}
 async function request(path,options={}) {
   const response=await fetch('./'+path,{credentials:'same-origin',...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});
   const data=await response.json();

@@ -32,3 +32,5 @@ body{height:var(--hg-window);display:grid;grid-template-rows:minmax(0,1fr) auto;
 .slideshow-open #status{visibility:hidden}
 .slideshow-debug{position:fixed;left:1vw;top:1vh;z-index:6000;margin:0;padding:.4em .6em;font:14px/1.3 ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.69);border-radius:6px;pointer-events:none}
 @media (prefers-reduced-motion:reduce){.slide{transition:none}}
+
+#phone-login{margin-top:24px}#phone-login h2{font-size:18px}#qr-login-frame{display:block;width:100%;height:570px;border:0;background:#fff;border-radius:12px}#qr-login-frame[hidden]{display:none}
